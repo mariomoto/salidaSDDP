@@ -56,8 +56,15 @@ class PSRIOCase:
                     lon = lon[0] if lon else ""
                 f.write(f"{bus.name.strip()},{bus.code},{lat},{lon}\n")
 
-        self.initial_year = self.study.get('InitialYear')
-        self.number_stages = self.study.get('NumberStages')
+        initial_year = self.study.get("InitialYear")
+        if not isinstance(initial_year, int):
+            raise TypeError("Study InitialYear must be an integer")
+        self.initial_year = initial_year
+
+        number_stages = self.study.get("NumberStages")
+        if not isinstance(number_stages, int):
+            raise TypeError("Study NumberStages must be an integer")
+        self.number_stages = number_stages
         self.number_simulations = self.study.get('NumberSimulations')
 
         for string in psrio_commands_strings:
