@@ -6,7 +6,7 @@ Windows desktop tool that orchestrates PSR SDDP energy model studies: submits ca
 
 ## Architecture
 
-```
+```text
 main.py                  — Entry point: folder picker → cloud runs → PSRIO post-processing
 utils.py                 — UI helpers (tkinter folder chooser with MRU history), logging, Win32 short-path conversion
 build.py                 — PyInstaller one-file build script
@@ -30,26 +30,26 @@ UML/
 ### Key Input Files (expected in output folder)
 
 | File | Format |
-|------|--------|
+| --- | --- |
 | `psrcloud_commands.csv` | `command, version, optimized, memory_per_process_ratio, number_of_processes, psr_study_path, parent_id, id, output_files, extensions` (`memory_per_process_ratio`: `2:1` or `4:1`; `number_of_processes`: `64`, `128`, `192`, or `256`; `extensions`: `;`-separated subset of `dat`, `hdr`, `bin`, or empty) |
 | `psrio_commands.csv` | `command, psr_study_path, levels, spawn, file, agents` (`command`: `parquet`, `csv`, or `;`-separated combination such as `csv;parquet`; other values skip the row) |
 
 ### Levels Grammar (temporal aggregation tokens)
 
 | Token | Removes from groupby | Notes |
-|-------|---------------------|-------|
+| --- | --- | --- |
 | `Y` | year | |
 | `M` | month | |
 | `D` | day | Only present for hourly resolution |
 | `H` | hour | Only present for hourly resolution |
-| `B` | block | Only present for block resolution |
+| `B` | hour (hourly); block (block resolution) | Hourly: replaces `hour` with `block` and aggregates within daily blocks `M` (0-7), `D` (8-18), `N` (19-23), defined in `PSRTools.Parameters.HOUR_BLOCKS`; takes precedence over `H`. Block resolution: aggregates all blocks as before. |
 | `S` | scenario | Applied after primary aggregation (mean across scenarios) |
 | `X` | (none) | Preserves all index levels |
 
 ### Spawn Codes
 
 | Code | Spawned file |
-|------|-------------|
+| --- | --- |
 | `C` | `cmgbus` |
 | `D` | `demxba` |
 | `T` | `tarimn` |

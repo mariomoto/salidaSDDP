@@ -1,4 +1,5 @@
 import pytest
+import pandas as pd
 from unittest.mock import MagicMock, patch
 
 
@@ -27,3 +28,101 @@ class TestLevelsValidation:
             study = MagicMock()
             with pytest.raises(ValueError, match="Invalid level characters"):
                 PSRIOCommand(study, "/path", "/orig", "parquet", "YZQ", "", "gerter", "")
+
+
+class TestHourlyBlocks:
+    @pytest.mark.parametrize(
+        "file, values",
+        [
+            ("gerter", [154, 36, 110]),
+            ("cmgbus", [14.0, 4.5, 22.0]),
+        ],
+    )
+    @pytest.mark.parametrize("levels", ["B", "HB", "BH"])
+    def test_aggregates_all_hours_into_daily_blocks(self, file, values, levels):
+        from PSRTools.PSRIOCommand import PSRIOCommand
+
+        cmd = PSRIOCommand(MagicMock(), "/path", "/orig", "csv", levels, "", file, "")
+        index = pd.MultiIndex.from_product(
+            [[2026], [1], range(1, 49), [1]],
+            names=["year", "month", "hour", "scenario"],
+        )
+        df = pd.DataFrame({"plant": list(range(1, 25)) * 2}, index=index)
+
+        result = cmd.group_by(df)
+
+        expected_index = pd.MultiIndex.from_product(
+            [[2026], [1], [1, 2], ["D", "M", "N"], [1]],
+            names=["year", "month", "day", "block", "scenario"],
+        )
+        expected = pd.DataFrame({"plant": values * 2}, index=expected_index)
+        pd.testing.assert_frame_equal(result, expected)
+
+    @pytest.mark.parametrize(
+        "hour, block", [(0, "M"), (7, "M"), (8, "D"), (18, "D"), (19, "N"), (23, "N")]
+    )
+    def test_block_boundaries(self, hour, block):
+        from PSRTools.PSRIOCommand import PSRIOCommand
+
+        cmd = PSRIOCommand(MagicMock(), "/path", "/orig", "csv", "B", "", "gerter", "")
+        index = pd.MultiIndex.from_tuples(
+            [(2026, 1, hour + 1, 1)], names=["year", "month", "hour", "scenario"]
+        )
+
+        result = cmd.group_by(pd.DataFrame({"plant": [5]}, index=index))
+
+        assert "hour" not in result.reset_index().columns
+        assert result.reset_index()["block"].tolist() == [block]
+        assert result["plant"].tolist() == [5]
+
+    def test_combines_day_aggregation_and_scenario_mean(self):
+        from PSRTools.PSRIOCommand import PSRIOCommand
+
+        cmd = PSRIOCommand(MagicMock(), "/path", "/orig", "csv", "DSB", "", "gerter", "")
+        index = pd.MultiIndex.from_product(
+            [[2026], [1], range(1, 49), [1, 2]],
+            names=["year", "month", "hour", "scenario"],
+        )
+        df = pd.DataFrame({"plant": [1, 3] * 48}, index=index)
+
+        result = cmd.group_by(df)
+
+        expected_index = pd.MultiIndex.from_product(
+            [[2026], [1], [1], ["D", "M", "N"]],
+            names=["year", "month", "day", "block"],
+        )
+        expected = pd.DataFrame({"plant": [44.0, 32.0, 20.0]}, index=expected_index)
+        pd.testing.assert_frame_equal(result, expected)
+
+    def test_preserves_hourly_resolution_without_B(self):
+        from PSRTools.PSRIOCommand import PSRIOCommand
+
+        cmd = PSRIOCommand(MagicMock(), "/path", "/orig", "csv", "X", "", "gerter", "")
+        index = pd.MultiIndex.from_tuples(
+            [(2026, 1, 24, 1), (2026, 1, 25, 1)],
+            names=["year", "month", "hour", "scenario"],
+        )
+
+        result = cmd.group_by(pd.DataFrame({"plant": [5, 7]}, index=index))
+
+        assert result.index.names == ["year", "month", "day", "hour", "scenario"]
+        assert result.index.get_level_values("day").tolist() == [1, 2]
+        assert result.index.get_level_values("hour").tolist() == [23, 0]
+        assert result["plant"].tolist() == [5, 7]
+
+    def test_preserves_native_block_aggregation(self):
+        from PSRTools.PSRIOCommand import PSRIOCommand
+
+        cmd = PSRIOCommand(MagicMock(), "/path", "/orig", "csv", "B", "", "gerter", "")
+        index = pd.MultiIndex.from_product(
+            [[2026], [1], [1, 2, 3], [1]],
+            names=["year", "month", "block", "scenario"],
+        )
+
+        result = cmd.group_by(pd.DataFrame({"plant": [5, 7, 9]}, index=index))
+
+        expected_index = pd.MultiIndex.from_tuples(
+            [(2026, 1, 1, 1)], names=["year", "month", "block", "scenario"]
+        )
+        expected = pd.DataFrame({"plant": [21]}, index=expected_index)
+        pd.testing.assert_frame_equal(result, expected)

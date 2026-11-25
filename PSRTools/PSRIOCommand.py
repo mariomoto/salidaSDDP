@@ -2,7 +2,7 @@ import pandas as pd
 import os
 import reprlib
 import psr.factory
-from PSRTools.Parameters import DICT_PSRFILE_PSRIOOBJECT, parse_formats
+from PSRTools.Parameters import DICT_PSRFILE_PSRIOOBJECT, HOUR_BLOCKS, parse_formats
 from utils import my_print
 
 
@@ -133,6 +133,7 @@ class PSRIOCommand:
 
         has_hour = "hour" in df_p_agents.index.names
         has_block = "block" in df_p_agents.index.names
+        hourly_blocks = has_hour and "B" in self.levels
 
         if has_hour:
             days = (df_p_agents.index.get_level_values("hour") - 1) // 24 + 1
@@ -145,6 +146,14 @@ class PSRIOCommand:
                 hours,
             ]
             level_names = ["year", "month", "day", "hour"]
+            if hourly_blocks:
+                hour_to_block = {
+                    hour: block
+                    for block, block_hours in HOUR_BLOCKS.items()
+                    for hour in block_hours
+                }
+                level_arrays[-1] = hours.map(hour_to_block)
+                level_names[-1] = "block"
         else:
             level_arrays = [
                 df_p_agents.index.get_level_values(str(name))
@@ -182,7 +191,7 @@ class PSRIOCommand:
                     if "hour" in groupby_levels:
                         groupby_levels.remove("hour")
                 case "B":
-                    if "block" in groupby_levels:
+                    if not hourly_blocks and "block" in groupby_levels:
                         groupby_levels.remove("block")
 
         operation = DICT_PSRFILE_PSRIOOBJECT[self.file].operation
@@ -219,7 +228,7 @@ class PSRIOCommand:
                         df_p_agents["hour"] = 1
                         df_p_agents = df_p_agents.set_index("hour", append=True)
                 case "B":
-                    if "block" in level_names:
+                    if not hourly_blocks and "block" in level_names:
                         df_p_agents["block"] = 1
                         df_p_agents = df_p_agents.set_index("block", append=True)
 
