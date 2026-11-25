@@ -2,12 +2,8 @@ import pandas as pd
 import os
 import reprlib
 import psr.factory
-from PSRTools.Parameters import DICT_PSRFILE_PSRIOOBJECT, HOUR_BLOCKS, parse_formats
+from PSRTools.Parameters import DICT_PSRFILE_PSRIOOBJECT, parse_formats, VALID_LEVELS, HOUR_BLOCKS
 from utils import my_print
-
-
-VALID_LEVELS = set("YMDHBSX")
-
 
 class PSRIOCommand:
     def __init__(

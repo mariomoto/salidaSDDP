@@ -30,6 +30,8 @@ DICT_PSRFILE_PSRIOOBJECT = {
     "qverti": PsrioObjectInfo("HydroPlant", "qverti", "mean", 1)
 }
 
+VALID_LEVELS = set("YMDHBSX")
+
 LIST_PSRIOOBJECT = [
     "Battery",
     "HydroPlant",
