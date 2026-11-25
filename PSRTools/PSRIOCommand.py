@@ -108,9 +108,12 @@ class PSRIOCommand:
             self.dict_psrio_objects[name] for name in df_p_agents.columns.tolist()
         ]
 
+        has_hour = "hour" in df_p_agents.index.names
         df_p_agents = self.group_by(df_p_agents)
 
         factor = DICT_PSRFILE_PSRIOOBJECT[self.file].factor
+        if self.file == "tarimn" and not has_hour:
+            factor = 1000
         df_p_agents /= factor
 
         return df_p_agents

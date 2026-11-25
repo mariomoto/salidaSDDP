@@ -126,3 +126,45 @@ class TestHourlyBlocks:
         )
         expected = pd.DataFrame({"plant": [21]}, index=expected_index)
         pd.testing.assert_frame_equal(result, expected)
+
+
+class TestTarimnScaling:
+    @pytest.mark.parametrize(
+        "index, expected",
+        [
+            (
+                pd.MultiIndex.from_tuples(
+                    [(2026, 1, 1)], names=["year", "month", "scenario"]
+                ),
+                [0.002],
+            ),
+            (
+                pd.MultiIndex.from_tuples(
+                    [(2026, 1, 1, 1)], names=["year", "month", "hour", "scenario"]
+                ),
+                [2000],
+            ),
+        ],
+    )
+    def test_scales_based_on_hourly_resolution(self, index, expected):
+        from PSRTools.PSRIOCommand import PSRIOCommand
+
+        bus = MagicMock()
+        bus.name = "Bus A"
+        bus.code = 1
+        study = MagicMock()
+        study.get.return_value = [bus]
+        cmd = PSRIOCommand(study, "/path", "/orig", "csv", "X", "", "tarimn", "")
+        load_options = MagicMock()
+        loaded_dataframe = MagicMock()
+        loaded_dataframe.to_pandas.return_value = pd.DataFrame(
+            {"Bus A": [2]}, index=index
+        )
+
+        with (
+            patch("psr.factory.create", return_value=load_options),
+            patch("psr.factory.load_dataframe", return_value=loaded_dataframe),
+        ):
+            result = cmd.process_bin_to_dataframe()
+
+        assert result.iloc[:, 0].tolist() == expected
