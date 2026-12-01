@@ -1,6 +1,7 @@
 import os
 import logging
 import threading
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import PSRTools.PSRCloudCase as sc
 import PSRTools.PSRIOCase as sio
 import psr.cloud
@@ -115,8 +116,21 @@ def main() -> int:
         with open(os.path.join("c:\\", "PSR", "passkey.txt"), "r") as f:
             passkey = f.read().strip()
         psr.factory.set_setting("PASSKEY", passkey)
-        for folder in folders:
-            run_folder(folder)
+        if include_subfolders:
+            errors = []
+            with ThreadPoolExecutor(max_workers=len(folders)) as executor:
+                jobs = {executor.submit(run_folder, folder): folder for folder in folders}
+                for job in as_completed(jobs):
+                    try:
+                        job.result()
+                    except (ValueError, OSError) as e:
+                        error = f"{jobs[job]}: {e}"
+                        my_print(f"Folder failed: {error}")
+                        errors.append(error)
+            if errors:
+                raise ValueError("\n".join(errors))
+        else:
+            run_folder(folders[0])
     except (ValueError, OSError) as e:
         my_print(f"Error: {e}")
         ctypes.windll.user32.MessageBoxW(0, str(e), "Error", 0x10)

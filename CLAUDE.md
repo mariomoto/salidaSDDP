@@ -88,13 +88,16 @@ python main.py
 A GUI folder picker appears. Select the folder containing the two CSV command files.
 
 Enable **Run each immediate subfolder** to use the selected folder as a batch
-parent instead. Each immediate subfolder containing both command CSVs is run
-sequentially, in alphabetical order, with its own inputs and output files.
+parent instead. Each immediate subfolder containing both command CSVs is submitted
+in alphabetical order and run concurrently, with its own inputs and output files.
+All qualifying folders can run at once; completion order is not guaranteed.
 The parent itself and deeper nested folders are not run. Subfolders missing
 either CSV are skipped and reported. If none qualify, an error is shown.
 The toggle defaults to off and is available even without recent-folder history.
 One execution log is written in the selected parent folder for the entire batch.
-Invalid commands or file access errors stop the batch and show an error.
+Log messages from concurrent folders may interleave. Invalid commands or file
+access errors are reported with the affected folder; other jobs finish before
+the batch displays the errors and exits unsuccessfully.
 
 ### Build standalone executable
 
