@@ -62,6 +62,10 @@ UML/
 - `study.csv` — Study metadata (InitialYear, NumberStages, NumberSimulations)
 - `*.parquet` / `*.csv` — Aggregated time-series results per object type
 
+Both formats accumulate rows from all study folders targeting the same output
+filename within a run, aligning columns by agent code even when folders contain
+different agents. Outputs are rebuilt at the start of each run.
+
 ## How to Run
 
 ### Prerequisites

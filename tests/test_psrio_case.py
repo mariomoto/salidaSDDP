@@ -1,5 +1,6 @@
 from unittest.mock import MagicMock, patch
 
+import pandas as pd
 import pytest
 
 from PSRTools.PSRIOCase import PSRIOCase, PSRIOCasesList
@@ -34,6 +35,44 @@ def test_writes_aggregated_integer_study_metadata(tmp_path):
     assert (tmp_path / "study.csv").read_text(encoding="utf-8") == (
         "InitialYear, 2025\nNumberStages, 36\nNumberSimulations, 10\n"
     )
+
+
+@pytest.mark.parametrize("formats", ["csv", "csv;parquet"])
+def test_csv_accumulates_results_from_all_study_folders(tmp_path, formats):
+    studies = []
+    frames = []
+    rows = ["command,psr_study_path,levels,spawn,file,agents\n"]
+    for year, agents in [(2026, [101, 102]), (2027, [102, 103]), (2028, [101, 103])]:
+        study = MagicMock()
+        metadata = {
+            "InitialYear": year,
+            "NumberStages": 12,
+            "NumberSimulations": 1,
+        }
+        study.get.side_effect = lambda name, metadata=metadata: metadata.get(name, [])
+        studies.append(study)
+        index = pd.MultiIndex.from_tuples(
+            [(year, 1, 1, 1)], names=["year", "month", "block", "scenario"]
+        )
+        frames.append(pd.DataFrame([[year, year + 1]], columns=agents, index=index))
+        rows.append(f"{formats},{tmp_path / str(year)},X,,gerter,\n")
+
+    (tmp_path / "psrio_commands.csv").write_text("".join(rows), encoding="latin-1")
+    with (
+        patch("psr.factory.load_study", side_effect=studies),
+        patch("PSRTools.PSRIOCase.convert_to_short_path", side_effect=lambda path: path),
+        patch("PSRTools.PSRIOCommand.PSRIOCommand.process_bin_to_dataframe", side_effect=frames),
+    ):
+        cases = PSRIOCasesList(str(tmp_path))
+        for case in cases.get_cases():
+            case.run_psrio_commands()
+
+    expected = pd.concat(frames).rename(columns=str)
+    result = pd.read_csv(tmp_path / "EnergyOutputsX.csv", index_col=[0, 1, 2, 3])
+    pd.testing.assert_frame_equal(result, expected)
+    if "parquet" in formats:
+        parquet = pd.read_parquet(tmp_path / "EnergyOutputsX.parquet").rename(columns=str)
+        pd.testing.assert_frame_equal(result, parquet)
 
 
 @pytest.mark.parametrize("field", ["InitialYear", "NumberStages"])

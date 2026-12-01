@@ -174,6 +174,9 @@ class PSRIOCase:
                     df = pd.concat(parts, axis=1) if parts else pd.DataFrame()
                     combined[selected] = df.loc[:, ~df.columns.duplicated()]
                 df = combined[selected]
+                if fmt == "csv":
+                    # CSV headers reload as strings, unlike numeric agent codes in memory.
+                    df = df.rename(columns=str)
 
                 if os.path.exists(filepath):
                     if fmt == "parquet":
