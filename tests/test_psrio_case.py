@@ -64,8 +64,7 @@ def test_csv_accumulates_results_from_all_study_folders(tmp_path, formats):
         patch("PSRTools.PSRIOCommand.PSRIOCommand.process_bin_to_dataframe", side_effect=frames),
     ):
         cases = PSRIOCasesList(str(tmp_path))
-        for case in cases.get_cases():
-            case.run_psrio_commands()
+        cases.run_psrio_commands()
 
     expected = pd.concat(frames).rename(columns=str)
     result = pd.read_csv(tmp_path / "EnergyOutputsX.csv", index_col=[0, 1, 2, 3])
@@ -73,6 +72,65 @@ def test_csv_accumulates_results_from_all_study_folders(tmp_path, formats):
     if "parquet" in formats:
         parquet = pd.read_parquet(tmp_path / "EnergyOutputsX.parquet").rename(columns=str)
         pd.testing.assert_frame_equal(result, parquet)
+
+
+@pytest.mark.parametrize("formats", ["csv", "parquet", "csv;parquet"])
+@pytest.mark.parametrize("levels", ["Y", "YMDH"])
+@pytest.mark.parametrize("file", ["gerter", "cmgbus"])
+def test_year_aggregation_combines_folders(tmp_path, formats, levels, file):
+    studies = []
+    frames = []
+    rows = ["command,psr_study_path,levels,spawn,file,agents\n"]
+    for year, value, hours in [(2026, 10, 2), (2027, 20, 1), (2028, 90, 3)]:
+        study = MagicMock()
+        metadata = {
+            "InitialYear": year,
+            "NumberStages": 12,
+            "NumberSimulations": 1,
+        }
+        study.get.side_effect = lambda name, metadata=metadata: metadata.get(name, [])
+        studies.append(study)
+        index = pd.MultiIndex.from_product(
+            [[year], [1], range(1, hours + 1), [1]],
+            names=["year", "month", "hour", "scenario"],
+        )
+        frames.append(pd.DataFrame({101: [value] * hours}, index=index))
+        rows.append(f"{formats},{tmp_path / str(year)},{levels},,{file},\n")
+
+    (tmp_path / "psrio_commands.csv").write_text("".join(rows), encoding="latin-1")
+    with (
+        patch("psr.factory.load_study", side_effect=studies),
+        patch("PSRTools.PSRIOCase.convert_to_short_path", side_effect=lambda path: path),
+        patch(
+            "PSRTools.PSRIOCommand.PSRIOCommand.process_bin_to_dataframe",
+            autospec=True,
+            side_effect=lambda command: command.group_by(frames.pop(0)),
+        ),
+    ):
+        cases = PSRIOCasesList(str(tmp_path))
+        cases.run_psrio_commands()
+
+    if levels == "Y":
+        hours = [0, 1, 2]
+        values = [120, 100, 90] if file == "gerter" else [40.0, 50.0, 90.0]
+    else:
+        hours = [1]
+        values = [310] if file == "gerter" else [40.0]
+    expected_index = pd.MultiIndex.from_product(
+        [[1], [1], [1], hours, [1]],
+        names=["year", "month", "day", "hour", "scenario"],
+    )
+    expected = pd.DataFrame({101: values}, index=expected_index)
+    base_filename = ("EnergyOutputs" if file == "gerter" else "cmgbus") + levels
+    for fmt in formats.split(";"):
+        filepath = tmp_path / f"{base_filename}.{fmt}"
+        if fmt == "csv":
+            result = pd.read_csv(filepath, index_col=[0, 1, 2, 3, 4])
+            expected_output = expected.rename(columns=str)
+        else:
+            result = pd.read_parquet(filepath)
+            expected_output = expected
+        pd.testing.assert_frame_equal(result, expected_output, check_dtype=False)
 
 
 @pytest.mark.parametrize("field", ["InitialYear", "NumberStages"])

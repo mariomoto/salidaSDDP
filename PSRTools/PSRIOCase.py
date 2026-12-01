@@ -149,7 +149,9 @@ class PSRIOCase:
         bus_agents_list = list(set(bus_agents_list))
         return ";".join(bus_agents_list)
 
-    def run_psrio_commands(self):
+    def run_psrio_commands(
+        self, year_frames: dict[str, list[pd.DataFrame]] | None = None
+    ):
         for base_filename, psrio_command_list in self.psrio_commands.items():
             # Each .bin is read and aggregated once, regardless of how many formats request it.
             frames: List[tuple[PSRIOCommand, pd.DataFrame]] = []
@@ -178,7 +180,13 @@ class PSRIOCase:
                     # CSV headers reload as strings, unlike numeric agent codes in memory.
                     df = df.rename(columns=str)
 
-                if os.path.exists(filepath):
+                if year_frames is not None and selected and "Y" in frames[selected[0]][0].levels:
+                    # Keep each folder's contribution so means weight all folders equally.
+                    year_frames.setdefault(filepath, []).append(df)
+                    df = pd.concat(year_frames[filepath], axis=0)
+                    operation = DICT_PSRFILE_PSRIOOBJECT[frames[selected[0]][0].file].operation
+                    df = df.groupby(level=list(range(df.index.nlevels))).agg(operation)
+                elif os.path.exists(filepath):
                     if fmt == "parquet":
                         existing = pd.read_parquet(filepath)
                     else:
@@ -264,3 +272,8 @@ class PSRIOCasesList:
 
     def get_cases(self) -> List[PSRIOCase]:
         return self.psrio_cases_list
+
+    def run_psrio_commands(self):
+        year_frames: dict[str, list[pd.DataFrame]] = {}
+        for case in self.psrio_cases_list:
+            case.run_psrio_commands(year_frames)

@@ -116,5 +116,4 @@ if __name__ == "__main__":
                 if os.path.exists(filepath):
                     os.remove(filepath)
 
-    for psrio_case in psrio_cases_list.get_cases():
-        psrio_case.run_psrio_commands()
+    psrio_cases_list.run_psrio_commands()

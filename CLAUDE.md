@@ -38,7 +38,7 @@ UML/
 
 | Token | Removes from groupby | Notes |
 | --- | --- | --- |
-| `Y` | year | |
+| `Y` | year | Combines matching rows across study folders using the output's sum/mean operation; leaves `year = 1`. Means weight each folder equally. |
 | `M` | month | |
 | `D` | day | Only present for hourly resolution |
 | `H` | hour | Only present for hourly resolution |
@@ -62,9 +62,14 @@ UML/
 - `study.csv` — Study metadata (InitialYear, NumberStages, NumberSimulations)
 - `*.parquet` / `*.csv` — Aggregated time-series results per object type
 
-Both formats accumulate rows from all study folders targeting the same output
+Both formats append rows from all study folders targeting the same output
 filename within a run, aligning columns by agent code even when folders contain
-different agents. Outputs are rebuilt at the start of each run.
+different agents. When levels include `Y` (alone or combined, such as `YMDH`),
+matching rows are instead summed or averaged across folders according to the
+output's operation, leaving only `year = 1`. Averages weight each folder's result
+equally, regardless of its number of original observations. Other index levels
+remain separate unless removed by the requested aggregation tokens.
+Outputs are rebuilt at the start of each run.
 
 ## How to Run
 
