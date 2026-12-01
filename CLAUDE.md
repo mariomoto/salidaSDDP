@@ -87,6 +87,15 @@ python main.py
 
 A GUI folder picker appears. Select the folder containing the two CSV command files.
 
+Enable **Run each immediate subfolder** to use the selected folder as a batch
+parent instead. Each immediate subfolder containing both command CSVs is run
+sequentially, in alphabetical order, with its own inputs and output files.
+The parent itself and deeper nested folders are not run. Subfolders missing
+either CSV are skipped and reported. If none qualify, an error is shown.
+The toggle defaults to off and is available even without recent-folder history.
+One execution log is written in the selected parent folder for the entire batch.
+Invalid commands or file access errors stop the batch and show an error.
+
 ### Build standalone executable
 
 ```powershell
@@ -102,9 +111,9 @@ Produces `dist/main.exe` (one-file PyInstaller bundle with `psr.factory` binarie
 - **PSR Cloud polling**: 60s sleep loop with 30-min status log interval; no configurable timeout.
 - **Threading**: All cloud commands (`Run`, `Download`, `RunDownload`) execute in threads sharing a single `psr.cloud.Client`.
 - **Hardcoded passkey path**: `C:\PSR\passkey.txt`.
-- **Latin-1 encoding** assumed for CSV command files.
+- **Command CSV encoding**: UTF-8 (with or without BOM), falling back to Latin-1 with a log message.
 - **No CLI arguments**: All configuration is via the CSV files in the selected folder.
-- **Short-path conversion**: Converts only the parent directory to 8.3 format; final folder name is preserved verbatim.
+- **Short-path conversion**: Converts only the parent directory to 8.3 format; final folder name is preserved verbatim. Relative paths and failed conversions raise an error instead of redirecting downloads to the working directory.
 
 ## Pending / Inferred TODOs
 

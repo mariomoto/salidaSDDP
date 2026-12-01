@@ -1,6 +1,71 @@
 import pytest
 from unittest.mock import patch, MagicMock
-from utils import load_history, add_to_history, convert_to_short_path
+from utils import (
+    load_history,
+    add_to_history,
+    choose_directory_with_history,
+    convert_to_short_path,
+    get_output_folders,
+)
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "latin-1"])
+@pytest.mark.parametrize("kind", ["cloud", "io"])
+def test_command_readers_preserve_accented_paths(tmp_path, encoding, kind):
+    from PSRTools.PSRCloudCase import PSRCloudCommandsList
+    from PSRTools.PSRIOCase import PSRIOCasesList
+
+    study_path = str(tmp_path / "Planificaci\u00f3n" / "2029")
+    if kind == "cloud":
+        filename = "psrcloud_commands.csv"
+        row = f"Download,18.0.11,TRUE,,,{study_path},,231601,dmcmgb,\n"
+    else:
+        filename = "psrio_commands.csv"
+        row = f"csv,{study_path},X,,gerter,\n"
+    (tmp_path / filename).write_text("header\n" + row, encoding=encoding)
+
+    with (
+        patch("PSRTools.PSRCloudCase.convert_to_short_path", side_effect=lambda path: path),
+        patch("PSRTools.PSRIOCase.convert_to_short_path", side_effect=lambda path: path),
+        patch("PSRTools.PSRIOCase.PSRIOCase") as case,
+    ):
+        case.return_value.initial_year = 2029
+        case.return_value.number_stages = 12
+        case.return_value.number_simulations = 1
+        if kind == "cloud":
+            commands = PSRCloudCommandsList(str(tmp_path))
+            assert commands[0].original_path == study_path
+            assert commands[0].pathname == study_path
+        else:
+            PSRIOCasesList(str(tmp_path))
+            assert case.call_args.args[1:3] == (study_path, study_path)
+
+
+def test_short_path_conversion_failure_is_not_a_relative_path(tmp_path):
+    with patch("utils.ctypes.WinDLL") as dll:
+        dll.return_value.GetShortPathNameW.return_value = 0
+        with pytest.raises(OSError, match="Cannot convert parent directory"):
+            convert_to_short_path(str(tmp_path / "2029"))
+
+
+def test_short_path_conversion_grows_buffer_and_preserves_final_folder():
+    parent = "C:\\" + "\\".join(["parent"] * 90)
+    with patch("utils.ctypes.WinDLL") as dll:
+        def convert(path, buffer, size):
+            assert path == r"C:\original"
+            if size <= len(parent):
+                return len(parent) + 1
+            buffer.value = parent
+            return len(parent)
+
+        dll.return_value.GetShortPathNameW.side_effect = convert
+        assert convert_to_short_path(r"C:\original\Final Folder") == parent + r"\Final Folder"
+        assert dll.return_value.GetShortPathNameW.call_count == 2
+
+
+def test_short_path_conversion_rejects_relative_paths():
+    with pytest.raises(ValueError, match="absolute path"):
+        convert_to_short_path("2029")
 
 
 class TestLoadHistory:
@@ -39,3 +104,86 @@ class TestAddToHistory:
         result = add_to_history(history, "/new")
         assert len(result) == 10
         assert result[0] == "/new"
+
+
+@pytest.mark.parametrize("history", [[], [r"C:\jobs"]])
+@pytest.mark.parametrize("include_subfolders", [False, True])
+def test_folder_picker_returns_toggle_for_new_and_recent_folders(history, include_subfolders):
+    directory = r"C:\jobs"
+    with (
+        patch("utils.tk") as ui,
+        patch("utils.load_history", return_value=history),
+        patch("utils.save_history") as save_history,
+        patch("utils.askdirectory", return_value=directory),
+    ):
+        ui.BooleanVar.return_value.get.return_value = include_subfolders
+        ui.Listbox.return_value.curselection.return_value = (0,)
+
+        def select_folder():
+            prefix = "Use Selected" if history else "Browse"
+            button = next(
+                call.kwargs for call in ui.Button.call_args_list
+                if call.kwargs["text"].startswith(prefix)
+            )
+            button["command"]()
+
+        ui.Tk.return_value.mainloop.side_effect = select_folder
+        result = choose_directory_with_history()
+
+    assert result == (directory, include_subfolders)
+    save_history.assert_called_once_with([directory])
+
+
+@pytest.mark.parametrize("browse_then_cancel", [False, True])
+def test_folder_picker_cancellation_does_not_select_a_folder(browse_then_cancel):
+    with (
+        patch("utils.tk") as ui,
+        patch("utils.load_history", return_value=[]),
+        patch("utils.save_history") as save_history,
+        patch("utils.askdirectory", return_value=""),
+    ):
+        def cancel():
+            if browse_then_cancel:
+                button = next(
+                    call.kwargs for call in ui.Button.call_args_list
+                    if call.kwargs["text"].startswith("Browse")
+                )
+                button["command"]()
+                ui.Tk.return_value.deiconify.assert_called_once()
+
+        ui.Tk.return_value.mainloop.side_effect = cancel
+        assert choose_directory_with_history() == (None, False)
+
+    save_history.assert_not_called()
+
+
+def test_single_folder_mode_does_not_select_children(tmp_path):
+    (tmp_path / "child").mkdir()
+    assert get_output_folders(str(tmp_path), False) == [str(tmp_path)]
+
+
+def test_batch_selects_only_complete_immediate_subfolders(tmp_path, capsys):
+    for folder in [
+        tmp_path, tmp_path / "zeta", tmp_path / "Alpha", tmp_path / "incomplete" / "nested"
+    ]:
+        folder.mkdir(parents=True, exist_ok=True)
+        for filename in ("psrcloud_commands.csv", "psrio_commands.csv"):
+            (folder / filename).touch()
+    (tmp_path / "incomplete" / "psrcloud_commands.csv").touch()
+    (tmp_path / "not_a_folder.txt").touch()
+
+    folders = get_output_folders(str(tmp_path), True)
+
+    assert folders == [str(tmp_path / "Alpha"), str(tmp_path / "zeta")]
+    output = capsys.readouterr().out
+    assert str(tmp_path / "incomplete") in output
+    assert "missing psrio_commands.csv" in output
+
+
+def test_batch_reports_when_no_subfolders_have_both_command_files(tmp_path, capsys):
+    (tmp_path / "empty").mkdir()
+
+    with pytest.raises(ValueError, match="No immediate subfolders"):
+        get_output_folders(str(tmp_path), True)
+
+    assert "missing psrcloud_commands.csv, psrio_commands.csv" in capsys.readouterr().out

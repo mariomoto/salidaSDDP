@@ -1,5 +1,6 @@
 import ctypes
 import datetime
+import io
 import json
 import os
 import sys
@@ -33,25 +34,15 @@ def add_to_history(history, path):
     return history[:MAX_HISTORY]  # Keep only the most recent entries
 
 
-def choose_directory_with_history():
+def choose_directory_with_history() -> tuple[str | None, bool]:
     history = load_history()
-
-    # If there's no history, just open the native dialog directly
-    if not history:
-        root = tk.Tk()
-        root.withdraw()
-        directory = askdirectory()
-        root.destroy()
-        if directory:
-            save_history(add_to_history([], directory))
-        return directory
-
-    # Build a small history picker window
-    selected = {"path": None}
+    selected_path: str | None = None
+    include_subfolders = False
 
     root = tk.Tk()
     root.title("Choose Folder")
     root.resizable(False, False)
+    run_subfolders = tk.BooleanVar(master=root, value=False)
 
     tk.Label(root, text="Recent folders:", font=("Helvetica", 11, "bold")).pack(
         anchor="w", padx=12, pady=(12, 4)
@@ -60,7 +51,7 @@ def choose_directory_with_history():
     frame = tk.Frame(root)
     frame.pack(fill="both", expand=True, padx=12)
 
-    listbox = tk.Listbox(frame, width=100, height=min(len(history), 8), selectmode="single")
+    listbox = tk.Listbox(frame, width=100, height=max(1, min(len(history), 8)), selectmode="single")
     listbox.pack(side="left", fill="both", expand=True)
 
     scrollbar = ttk.Scrollbar(frame, orient="vertical", command=listbox.yview)
@@ -70,22 +61,41 @@ def choose_directory_with_history():
     for path in history:
         listbox.insert(tk.END, path)
 
+    def select_directory(path: str):
+        nonlocal selected_path, include_subfolders
+        selected_path = path
+        include_subfolders = run_subfolders.get()
+        root.destroy()
+
     def use_selected():
         idx = listbox.curselection()
         if idx:
-            selected["path"] = history[idx[0]]
-            root.destroy()
+            select_directory(history[idx[0]])
 
     def browse_new():
         root.withdraw()
-        path = askdirectory()
-        root.destroy()
-        selected["path"] = path if path else None # pyright: ignore[reportArgumentType]
+        path = askdirectory(parent=root)
+        if path:
+            select_directory(path)
+        else:
+            root.deiconify()
+
+    tk.Checkbutton(
+        root,
+        text="Run each immediate subfolder",
+        variable=run_subfolders,
+    ).pack(anchor="w", padx=12, pady=(10, 0))
 
     btn_frame = tk.Frame(root)
     btn_frame.pack(fill="x", padx=12, pady=10)
 
-    tk.Button(btn_frame, text="Use Selected", command=use_selected, width=14).pack(
+    tk.Button(
+        btn_frame,
+        text="Use Selected",
+        command=use_selected,
+        width=14,
+        state="normal" if history else "disabled",
+    ).pack(
         side="left", padx=(0, 6)
     )
     tk.Button(btn_frame, text="Browse New…", command=browse_new, width=14).pack(side="left")
@@ -96,22 +106,47 @@ def choose_directory_with_history():
 
     root.mainloop()
 
-    directory = selected["path"]
-    if directory:
-        save_history(add_to_history(history, directory))
-    return directory
+    if selected_path:
+        save_history(add_to_history(history, selected_path))
+    return selected_path, include_subfolders
 
 
 # Usage
 if __name__ == "__main__":
-    directory = choose_directory_with_history()
-    print("Chosen directory:", directory)
+    directory, include_subfolders = choose_directory_with_history()
+    print("Chosen directory:", directory, "Run subfolders:", include_subfolders)
 
 
 def my_print(msg: str):
     now = datetime.datetime.now()
     nowstr = now.strftime("%Y-%m-%d %H:%M:%S,") + f"{now.microsecond // 1000:03d}"
     print(f"{nowstr} - {msg}")
+
+
+def get_output_folders(directory: str, include_subfolders: bool) -> list[str]:
+    if not include_subfolders:
+        return [directory]
+
+    folders = []
+    with os.scandir(directory) as entries:
+        for entry in sorted(entries, key=lambda item: item.name.casefold()):
+            if not entry.is_dir():
+                continue
+            missing = [
+                filename
+                for filename in ("psrcloud_commands.csv", "psrio_commands.csv")
+                if not os.path.isfile(os.path.join(entry.path, filename))
+            ]
+            if missing:
+                my_print(f"Skipping '{entry.path}': missing {', '.join(missing)}.")
+                continue
+            folders.append(entry.path)
+    if not folders:
+        raise ValueError(
+            f"No immediate subfolders in '{directory}' contain both "
+            "psrcloud_commands.csv and psrio_commands.csv."
+        )
+    return folders
 
 
 class _Tee:
@@ -139,8 +174,33 @@ def start_log_file(folder: str) -> str:
     sys.stderr = _Tee(sys.stderr, log_file)
     return log_path
 
+def read_command_file(filepath: str) -> io.StringIO:
+    with open(filepath, "rb") as f:
+        data = f.read()
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        my_print(f"Reading '{filepath}' as Latin-1: not valid UTF-8.")
+        text = data.decode("latin-1")
+    return io.StringIO(text)
+
+
 def convert_to_short_path(directory: str) -> str:
-    parent, last = os.path.split(directory)
+    if not os.path.isabs(directory):
+        raise ValueError(f"pathname must be an absolute path, got: {directory!r}")
+    parent, last = os.path.split(os.path.normpath(directory))
+    get_short_path = ctypes.WinDLL("kernel32", use_last_error=True).GetShortPathNameW
+    get_short_path.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_uint32]
+    get_short_path.restype = ctypes.c_uint32
     buf = ctypes.create_unicode_buffer(512)
-    ctypes.windll.kernel32.GetShortPathNameW(parent, buf, 512)
+    while True:
+        result = get_short_path(parent, buf, len(buf))
+        if not result:
+            error = ctypes.WinError(ctypes.get_last_error())
+            raise OSError(
+                f"Cannot convert parent directory of '{directory}' to a short path: {error}"
+            ) from error
+        if result < len(buf):
+            break
+        buf = ctypes.create_unicode_buffer(result + 1)
     return os.path.join(buf.value, last)

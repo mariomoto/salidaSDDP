@@ -4,7 +4,7 @@ import time
 import os
 import psr.cloud
 import psr.cloud.status
-from utils import my_print, convert_to_short_path
+from utils import my_print, convert_to_short_path, read_command_file
 from PSRTools.Parameters import (
     ALLOWED_EXTENSIONS,
     ALLOWED_MEMORY_PER_PROCESS_RATIOS,
@@ -45,11 +45,7 @@ class PSRCloudCommand:
 class PSRCloudCommandsList(List[PSRCloudCommand]):
     def __init__(self, output_folder: str):
         super().__init__()
-        with open(
-            os.path.join(output_folder, "psrcloud_commands.csv"),
-            "r",
-            encoding="latin-1",
-        ) as f:
+        with read_command_file(os.path.join(output_folder, "psrcloud_commands.csv")) as f:
             _ = next(f)
             while line := f.readline():
                 line = [item.strip() for item in line.split(",")]

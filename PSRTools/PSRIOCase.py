@@ -8,7 +8,7 @@ from PSRTools.Parameters import DICT_PSRFILE_PSRIOOBJECT
 from PSRTools.Parameters import LIST_PSRIOOBJECT
 from PSRTools.Parameters import PSRIO_COMMANDS, parse_formats
 from PSRTools.PSRIOCommand import PSRIOCommand
-from utils import my_print, convert_to_short_path
+from utils import my_print, convert_to_short_path, read_command_file
 
 
 class PSRIOCase:
@@ -223,9 +223,7 @@ class PSRIOCasesList:
 
         psrio_commands: defaultdict[str, list[str]] = defaultdict(list)
         original_paths: dict[str, str] = {}
-        with open(
-            os.path.join(output_path, "psrio_commands.csv"), "r", encoding="latin-1"
-        ) as f:
+        with read_command_file(os.path.join(output_path, "psrio_commands.csv")) as f:
             _ = next(f)
             while line := f.readline().strip():
                 line = [item.strip() for item in line.split(",")]

@@ -6,7 +6,13 @@ import PSRTools.PSRIOCase as sio
 import psr.cloud
 import psr.factory
 import sys
-from utils import choose_directory_with_history, convert_to_short_path, start_log_file
+from utils import (
+    choose_directory_with_history,
+    convert_to_short_path,
+    get_output_folders,
+    my_print,
+    start_log_file,
+)
 import ctypes
 
 # Suppress the massive '--- Logging error ---' tracebacks from psr.cloud's
@@ -36,28 +42,10 @@ def run_then_download(client: psr.cloud.Client, psrcloud_command: sc.PSRCloudCom
     download(client, psrcloud_command)
 
 
-if __name__ == "__main__":
-
-    output_folder = choose_directory_with_history()
-
-    if not output_folder:
-        sys.exit()
-
+def run_folder(output_folder: str) -> None:
     output_folder = convert_to_short_path(output_folder)
-    # Must run before psr.cloud.Client() so its StreamHandler binds to the tee'd stderr.
-    start_log_file(output_folder)
-
-    with open(os.path.join("c:\\", "PSR", "passkey.txt"), "r") as f:
-        passkey = f.read().strip()
-
-    psr.factory.set_setting("PASSKEY", passkey)
-
-    try:
-        psrcloud_commands_list = sc.PSRCloudCommandsList(output_folder)
-    except ValueError as e:
-        ctypes.windll.user32.MessageBoxW(0, str(e), "Error", 0x10)
-        sys.exit(1)
-
+    my_print(f"Processing folder: {output_folder}")
+    psrcloud_commands_list = sc.PSRCloudCommandsList(output_folder)
     client = (
         psr.cloud.Client()
         if any(
@@ -102,11 +90,7 @@ if __name__ == "__main__":
 
     for thread in threads:
         thread.join()
-    try:
-        psrio_cases_list = sio.PSRIOCasesList(output_folder)
-    except ValueError as e:
-        ctypes.windll.user32.MessageBoxW(0, str(e), "Error", 0x10)
-        sys.exit(1)
+    psrio_cases_list = sio.PSRIOCasesList(output_folder)
 
     for psrio_case in psrio_cases_list.get_cases():
         for base_filename, psrio_command_list in psrio_case.psrio_commands.items():
@@ -117,3 +101,28 @@ if __name__ == "__main__":
                     os.remove(filepath)
 
     psrio_cases_list.run_psrio_commands()
+
+
+def main() -> int:
+    output_folder, include_subfolders = choose_directory_with_history()
+    if not output_folder:
+        return 0
+
+    try:
+        # Bind the cloud console handler to one log for the entire batch.
+        start_log_file(convert_to_short_path(output_folder))
+        folders = get_output_folders(output_folder, include_subfolders)
+        with open(os.path.join("c:\\", "PSR", "passkey.txt"), "r") as f:
+            passkey = f.read().strip()
+        psr.factory.set_setting("PASSKEY", passkey)
+        for folder in folders:
+            run_folder(folder)
+    except (ValueError, OSError) as e:
+        my_print(f"Error: {e}")
+        ctypes.windll.user32.MessageBoxW(0, str(e), "Error", 0x10)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
