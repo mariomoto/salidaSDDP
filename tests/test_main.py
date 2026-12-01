@@ -13,6 +13,7 @@ def test_main_runs_selected_jobs_with_one_log(tmp_path, include_subfolders):
         folder.mkdir()
         for filename in ("psrcloud_commands.csv", "psrio_commands.csv"):
             (folder / filename).touch()
+    (tmp_path / "folders.txt").write_text("first\nsecond\n", encoding="utf-8")
 
     with (
         patch("main.choose_directory_with_history", return_value=(str(tmp_path), include_subfolders)),

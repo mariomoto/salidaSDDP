@@ -162,7 +162,7 @@ def test_single_folder_mode_does_not_select_children(tmp_path):
     assert get_output_folders(str(tmp_path), False) == [str(tmp_path)]
 
 
-def test_batch_selects_only_complete_immediate_subfolders(tmp_path, capsys):
+def test_batch_selects_only_complete_listed_folders_in_list_order(tmp_path, capsys):
     for folder in [
         tmp_path, tmp_path / "zeta", tmp_path / "Alpha", tmp_path / "incomplete" / "nested"
     ]:
@@ -171,10 +171,13 @@ def test_batch_selects_only_complete_immediate_subfolders(tmp_path, capsys):
             (folder / filename).touch()
     (tmp_path / "incomplete" / "psrcloud_commands.csv").touch()
     (tmp_path / "not_a_folder.txt").touch()
+    (tmp_path / "folders.txt").write_text(
+        "zeta\nincomplete\nAlpha\n", encoding="utf-8"
+    )
 
     folders = get_output_folders(str(tmp_path), True)
 
-    assert folders == [str(tmp_path / "Alpha"), str(tmp_path / "zeta")]
+    assert folders == [str(tmp_path / "zeta"), str(tmp_path / "Alpha")]
     output = capsys.readouterr().out
     assert str(tmp_path / "incomplete") in output
     assert "missing psrio_commands.csv" in output
@@ -182,8 +185,42 @@ def test_batch_selects_only_complete_immediate_subfolders(tmp_path, capsys):
 
 def test_batch_reports_when_no_subfolders_have_both_command_files(tmp_path, capsys):
     (tmp_path / "empty").mkdir()
+    (tmp_path / "folders.txt").write_text("empty\n", encoding="utf-8")
 
-    with pytest.raises(ValueError, match="No immediate subfolders"):
+    with pytest.raises(ValueError, match="No runnable folders listed"):
         get_output_folders(str(tmp_path), True)
 
     assert "missing psrcloud_commands.csv, psrio_commands.csv" in capsys.readouterr().out
+
+
+def test_batch_requires_folders_file(tmp_path):
+    with pytest.raises(FileNotFoundError, match="folders.txt"):
+        get_output_folders(str(tmp_path), True)
+
+
+def test_batch_skips_comments_warns_missing_and_accepts_absolute_paths(tmp_path, capsys):
+    folder = tmp_path / "Planificaci\u00f3n"
+    folder.mkdir()
+    for filename in ("psrcloud_commands.csv", "psrio_commands.csv"):
+        (folder / filename).touch()
+    (tmp_path / "folders.txt").write_text(
+        f"\n #disabled-missing\n#another-missing\nmissing\n{folder}\n{folder.name}\n",
+        encoding="utf-8-sig",
+    )
+
+    assert get_output_folders(str(tmp_path), True) == [str(folder)]
+
+    output = capsys.readouterr().out
+    assert f"Warning: folder does not exist: '{tmp_path / 'missing'}'" in output
+    assert "disabled-missing" not in output
+    assert "another-missing" not in output
+    assert "Skipping duplicate folder" in output
+
+
+def test_batch_all_commented_entries_produces_no_folder_warnings(tmp_path, capsys):
+    (tmp_path / "folders.txt").write_text("#missing\n  #also-missing\n\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="No runnable folders listed"):
+        get_output_folders(str(tmp_path), True)
+
+    assert capsys.readouterr().out == ""

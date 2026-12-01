@@ -82,7 +82,7 @@ def choose_directory_with_history() -> tuple[str | None, bool]:
 
     tk.Checkbutton(
         root,
-        text="Run each immediate subfolder",
+        text="Run folders listed in folders.txt",
         variable=run_subfolders,
     ).pack(anchor="w", padx=12, pady=(10, 0))
 
@@ -128,22 +128,34 @@ def get_output_folders(directory: str, include_subfolders: bool) -> list[str]:
         return [directory]
 
     folders = []
-    with os.scandir(directory) as entries:
-        for entry in sorted(entries, key=lambda item: item.name.casefold()):
-            if not entry.is_dir():
+    seen = set()
+    list_path = os.path.join(directory, "folders.txt")
+    with read_command_file(list_path) as entries:
+        for line in entries:
+            path = line.strip()
+            if not path or path.startswith("#"):
                 continue
+            path = os.path.abspath(os.path.join(directory, path))
+            if not os.path.isdir(path):
+                my_print(f"Warning: folder does not exist: '{path}'. Skipping.")
+                continue
+            key = os.path.normcase(path)
+            if key in seen:
+                my_print(f"Skipping duplicate folder: '{path}'.")
+                continue
+            seen.add(key)
             missing = [
                 filename
                 for filename in ("psrcloud_commands.csv", "psrio_commands.csv")
-                if not os.path.isfile(os.path.join(entry.path, filename))
+                if not os.path.isfile(os.path.join(path, filename))
             ]
             if missing:
-                my_print(f"Skipping '{entry.path}': missing {', '.join(missing)}.")
+                my_print(f"Skipping '{path}': missing {', '.join(missing)}.")
                 continue
-            folders.append(entry.path)
+            folders.append(path)
     if not folders:
         raise ValueError(
-            f"No immediate subfolders in '{directory}' contain both "
+            f"No runnable folders listed in '{list_path}' contain both "
             "psrcloud_commands.csv and psrio_commands.csv."
         )
     return folders

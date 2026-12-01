@@ -87,12 +87,17 @@ python main.py
 
 A GUI folder picker appears. Select the folder containing the two CSV command files.
 
-Enable **Run each immediate subfolder** to use the selected folder as a batch
-parent instead. Each immediate subfolder containing both command CSVs is submitted
-in alphabetical order and run concurrently, with its own inputs and output files.
+Enable **Run folders listed in folders.txt** to use the selected folder as a batch
+parent instead. A `folders.txt` file is required in that folder, with one folder
+path per line. Relative paths resolve against the selected parent; absolute paths
+are also accepted. Blank lines and lines starting with `#` after trimming whitespace
+are silently ignored. Missing folders produce a warning and are skipped.
+Folders containing both command CSVs are submitted in list order and run
+concurrently, with their own inputs and output files. Duplicate paths are skipped.
 All qualifying folders can run at once; completion order is not guaranteed.
-The parent itself and deeper nested folders are not run. Subfolders missing
-either CSV are skipped and reported. If none qualify, an error is shown.
+Only listed folders are run; there is no automatic child-folder scan.
+Folders missing either CSV are skipped and reported. If the list file is missing
+or no entries qualify, an error is shown.
 The toggle defaults to off and is available even without recent-folder history.
 One execution log is written in the selected parent folder for the entire batch.
 Log messages from concurrent folders may interleave. Invalid commands or file
