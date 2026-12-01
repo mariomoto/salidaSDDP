@@ -80,6 +80,8 @@ class PSRIOCase:
                                 spawn_file = "demxba"
                             case "T":
                                 spawn_file = "tarimn"
+                            case "M":
+                                spawn_file = "dmcmgb"
                             case _:
                                 continue
                         spawn_agents = self.get_bus_agents(agents)

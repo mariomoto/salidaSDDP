@@ -20,6 +20,7 @@ DICT_PSRFILE_PSRIOOBJECT = {
     "ingtci": PsrioObjectInfo("Circuit", "ingtci", "sum", 1),
     "demxba": PsrioObjectInfo("Bus", "demxba", "sum", 0.001),
     "tarimn": PsrioObjectInfo("Bus", "tarimn", "sum", 0.001),
+    "dmcmgb": PsrioObjectInfo("Bus", "dmcmgb", "sum", 0.001),
     "demand": PsrioObjectInfo("System", "demand", "sum", 1),
     "coster": PsrioObjectInfo("ThermalPlant", "coster", "sum", 1),
     "cosarr": PsrioObjectInfo("ThermalPlant", "cosarr", "sum", 1),

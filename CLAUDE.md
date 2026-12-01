@@ -52,6 +52,7 @@ UML/
 | --- | --- |
 | `C` | `cmgbus` |
 | `D` | `demxba` |
+| `M` | `dmcmgb` |
 | `T` | `tarimn` |
 
 ### Key Output Files (written to output folder)

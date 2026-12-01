@@ -128,17 +128,33 @@ class TestHourlyBlocks:
         pd.testing.assert_frame_equal(result, expected)
 
 
-class TestTarimnScaling:
+class TestBusDemandScaling:
     @pytest.mark.parametrize(
-        "index, expected",
+        "file, index, expected",
         [
             (
+                "tarimn",
                 pd.MultiIndex.from_tuples(
                     [(2026, 1, 1)], names=["year", "month", "scenario"]
                 ),
                 [0.002],
             ),
             (
+                "tarimn",
+                pd.MultiIndex.from_tuples(
+                    [(2026, 1, 1, 1)], names=["year", "month", "hour", "scenario"]
+                ),
+                [2000],
+            ),
+            (
+                "dmcmgb",
+                pd.MultiIndex.from_tuples(
+                    [(2026, 1, 1)], names=["year", "month", "scenario"]
+                ),
+                [0.002],
+            ),
+            (
+                "dmcmgb",
                 pd.MultiIndex.from_tuples(
                     [(2026, 1, 1, 1)], names=["year", "month", "hour", "scenario"]
                 ),
@@ -146,7 +162,7 @@ class TestTarimnScaling:
             ),
         ],
     )
-    def test_scales_based_on_hourly_resolution(self, index, expected):
+    def test_scales_based_on_hourly_resolution(self, file, index, expected):
         from PSRTools.PSRIOCommand import PSRIOCommand
 
         bus = MagicMock()
@@ -154,7 +170,7 @@ class TestTarimnScaling:
         bus.code = 1
         study = MagicMock()
         study.get.return_value = [bus]
-        cmd = PSRIOCommand(study, "/path", "/orig", "csv", "X", "", "tarimn", "")
+        cmd = PSRIOCommand(study, "/path", "/orig", "csv", "X", "", file, "")
         load_options = MagicMock()
         loaded_dataframe = MagicMock()
         loaded_dataframe.to_pandas.return_value = pd.DataFrame(

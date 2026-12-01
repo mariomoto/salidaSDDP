@@ -112,7 +112,7 @@ class PSRIOCommand:
         df_p_agents = self.group_by(df_p_agents)
 
         factor = DICT_PSRFILE_PSRIOOBJECT[self.file].factor
-        if self.file == "tarimn" and not has_hour:
+        if self.file in {"tarimn", "dmcmgb"} and not has_hour:
             factor = 1000
         df_p_agents /= factor
 

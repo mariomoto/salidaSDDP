@@ -46,3 +46,25 @@ def test_rejects_non_integer_metadata(tmp_path, field):
     with patch("psr.factory.load_study", return_value=study):
         with pytest.raises(TypeError, match=f"Study {field} must be an integer"):
             PSRIOCase(str(tmp_path), str(tmp_path), str(tmp_path), [])
+
+
+def test_spawn_code_m_adds_dmcmgb_command(tmp_path):
+    study = MagicMock()
+    metadata = {
+        "InitialYear": 2026,
+        "NumberStages": 12,
+        "NumberSimulations": 10,
+    }
+    study.get.side_effect = lambda name: metadata.get(name, [])
+
+    with patch("psr.factory.load_study", return_value=study):
+        case = PSRIOCase(
+            str(tmp_path),
+            str(tmp_path),
+            str(tmp_path),
+            ["csv,X,M,gerter,"],
+        )
+
+    command = case.psrio_commands["dmcmgbX_s"][0]
+    assert command.file == "dmcmgb"
+    assert command.spawn == "_s"
