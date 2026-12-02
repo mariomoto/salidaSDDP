@@ -44,7 +44,8 @@ class PSRIOCommand:
         # keys = {gerter, gerhid, gerbat, gergnd,}
         psrio_object_type = DICT_PSRFILE_PSRIOOBJECT[self.file].object_type
         # if self.file == gerter: palnt_object = "ThermalPlant", etc.
-        my_print(f"bin_to_parquet: {psrio_object_type=}.")
+        operation_name = " and ".join(f"bin_to_{fmt}" for fmt in self.formats)
+        my_print(f"{operation_name}: {psrio_object_type=}.")
         psrio_objects = self.study.get(psrio_object_type)
         assert isinstance(psrio_objects, list)
         if self.agents.strip() == "":
@@ -75,13 +76,13 @@ class PSRIOCommand:
         except psr.factory.api.FactoryException as e:
             # The filter fails if any requested agent is absent from the file: reload unfiltered.
             error_msg = str(e).replace(dataframe_pathname, short_pathname)
-            my_print(f"PSRIOCommand.bin_to_parquet: {error_msg} Retrying without agent filter.")
+            my_print(f"PSRIOCommand.{operation_name}: {error_msg} Retrying without agent filter.")
             filter_failed = True
             try:
                 df_f_agents = psr.factory.load_dataframe(dataframe_pathname)
             except psr.factory.api.FactoryException as e2:
                 error_msg = str(e2).replace(dataframe_pathname, short_pathname)
-                my_print(f"PSRIOCommand.bin_to_parquet: {error_msg}")
+                my_print(f"PSRIOCommand.{operation_name}: {error_msg}")
                 print(self)
                 raise RuntimeError(
                     f"Failed to load dataframe from '{short_pathname}': {error_msg}"

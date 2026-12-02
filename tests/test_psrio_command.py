@@ -162,7 +162,11 @@ class TestBusDemandScaling:
             ),
         ],
     )
-    def test_scales_based_on_hourly_resolution(self, file, index, expected):
+    @pytest.mark.parametrize(
+        "fmt, operation",
+        [("csv", "bin_to_csv"), ("parquet", "bin_to_parquet")],
+    )
+    def test_scales_based_on_hourly_resolution(self, file, index, expected, fmt, operation):
         from PSRTools.PSRIOCommand import PSRIOCommand
 
         bus = MagicMock()
@@ -170,7 +174,7 @@ class TestBusDemandScaling:
         bus.code = 1
         study = MagicMock()
         study.get.return_value = [bus]
-        cmd = PSRIOCommand(study, "/path", "/orig", "csv", "X", "", file, "")
+        cmd = PSRIOCommand(study, "/path", "/orig", fmt, "X", "", file, "")
         load_options = MagicMock()
         loaded_dataframe = MagicMock()
         loaded_dataframe.to_pandas.return_value = pd.DataFrame(
@@ -180,7 +184,9 @@ class TestBusDemandScaling:
         with (
             patch("psr.factory.create", return_value=load_options),
             patch("psr.factory.load_dataframe", return_value=loaded_dataframe),
+            patch("PSRTools.PSRIOCommand.my_print") as log,
         ):
             result = cmd.process_bin_to_dataframe()
 
         assert result.iloc[:, 0].tolist() == expected
+        assert any(f"{operation}:" in call.args[0] for call in log.call_args_list)
