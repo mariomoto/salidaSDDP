@@ -87,16 +87,31 @@ python main.py
 
 A GUI folder picker appears. Select the folder containing the two CSV command files.
 
-Enable **Run folders listed in folders.txt** to use the selected folder as a batch
-parent instead. A `folders.txt` file is required in that folder, with one folder
-path per line. Relative paths resolve against the selected parent; absolute paths
+Enable **Run folders listed in folders.csv** to use the selected folder as a batch
+parent instead. A `folders.csv` file is required with the header `Folder,Cloud,IO`.
+For example:
+
+```csv
+Folder,Cloud,IO
+#DisabledFolder,1,1
+CloudOnly,1,0
+IOOnly,0,1
+BothPhases,1,1
+```
+
+`Cloud=1` runs `psrcloud_commands.csv`; `IO=1` runs `psrio_commands.csv`.
+When both are enabled, a folder's IO phase starts only after all of that folder's
+Cloud commands (including downloads) finish. It does not wait for other folders.
+A `0` skips that phase entirely, including reading its command file.
+Both flags must be `0` or `1`; rows with both disabled are reported and skipped.
+Relative folder paths resolve against the selected parent; absolute paths
 are also accepted. Blank lines and lines starting with `#` after trimming whitespace
 are silently ignored. Missing folders produce a warning and are skipped.
-Folders containing both command CSVs are submitted in list order and run
+Folders containing the command CSVs required for their enabled phases are submitted in list order and run
 concurrently, with their own inputs and output files. Duplicate paths are skipped.
 All qualifying folders can run at once; completion order is not guaranteed.
 Only listed folders are run; there is no automatic child-folder scan.
-Folders missing either CSV are skipped and reported. If the list file is missing
+Folders missing an enabled phase's command CSV are skipped and reported. If the list file is missing
 or no entries qualify, an error is shown.
 The toggle defaults to off and is available even without recent-folder history.
 One execution log is written in the selected parent folder for the entire batch.

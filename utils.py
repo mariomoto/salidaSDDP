@@ -1,4 +1,5 @@
 import ctypes
+import csv
 import datetime
 import io
 import json
@@ -7,9 +8,16 @@ import sys
 import tkinter as tk
 from tkinter.filedialog import askdirectory
 from tkinter import ttk
+from typing import NamedTuple
 
 HISTORY_FILE = os.path.expanduser("~/.folder_chooser_history.json")
 MAX_HISTORY = 10
+
+
+class FolderJob(NamedTuple):
+    path: str
+    run_cloud: bool = True
+    run_io: bool = True
 
 
 def load_history():
@@ -82,7 +90,7 @@ def choose_directory_with_history() -> tuple[str | None, bool]:
 
     tk.Checkbutton(
         root,
-        text="Run folders listed in folders.txt",
+        text="Run folders listed in folders.csv",
         variable=run_subfolders,
     ).pack(anchor="w", padx=12, pady=(10, 0))
 
@@ -123,17 +131,35 @@ def my_print(msg: str):
     print(f"{nowstr} - {msg}")
 
 
-def get_output_folders(directory: str, include_subfolders: bool) -> list[str]:
+def get_output_folders(directory: str, include_subfolders: bool) -> list[FolderJob]:
     if not include_subfolders:
-        return [directory]
+        return [FolderJob(directory)]
 
     folders = []
     seen = set()
-    list_path = os.path.join(directory, "folders.txt")
+    list_path = os.path.join(directory, "folders.csv")
     with read_command_file(list_path) as entries:
-        for line in entries:
-            path = line.strip()
-            if not path or path.startswith("#"):
+        reader = csv.reader(entries)
+        if [field.strip() for field in next(reader, [])] != ["Folder", "Cloud", "IO"]:
+            raise ValueError(f"Expected header 'Folder,Cloud,IO' in '{list_path}'.")
+        for row in reader:
+            if not row or not any(field.strip() for field in row):
+                continue
+            path = row[0].strip()
+            if path.startswith("#"):
+                continue
+            if (
+                len(row) != 3 or not path
+                or row[1].strip() not in {"0", "1"}
+                or row[2].strip() not in {"0", "1"}
+            ):
+                raise ValueError(
+                    f"Invalid row {reader.line_num} in '{list_path}': "
+                    "expected a folder and Cloud/IO flags of 0 or 1."
+                )
+            run_cloud, run_io = row[1].strip() == "1", row[2].strip() == "1"
+            if not run_cloud and not run_io:
+                my_print(f"Skipping '{path}': Cloud and IO are both disabled.")
                 continue
             path = os.path.abspath(os.path.join(directory, path))
             if not os.path.isdir(path):
@@ -146,17 +172,20 @@ def get_output_folders(directory: str, include_subfolders: bool) -> list[str]:
             seen.add(key)
             missing = [
                 filename
-                for filename in ("psrcloud_commands.csv", "psrio_commands.csv")
-                if not os.path.isfile(os.path.join(path, filename))
+                for filename, enabled in (
+                    ("psrcloud_commands.csv", run_cloud),
+                    ("psrio_commands.csv", run_io),
+                )
+                if enabled and not os.path.isfile(os.path.join(path, filename))
             ]
             if missing:
                 my_print(f"Skipping '{path}': missing {', '.join(missing)}.")
                 continue
-            folders.append(path)
+            folders.append(FolderJob(path, run_cloud, run_io))
     if not folders:
         raise ValueError(
-            f"No runnable folders listed in '{list_path}' contain both "
-            "psrcloud_commands.csv and psrio_commands.csv."
+            f"No runnable folders listed in '{list_path}' have the command files "
+            "required by their enabled phases."
         )
     return folders
 

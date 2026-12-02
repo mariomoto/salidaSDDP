@@ -43,10 +43,10 @@ def run_then_download(client: psr.cloud.Client, psrcloud_command: sc.PSRCloudCom
     download(client, psrcloud_command)
 
 
-def run_folder(output_folder: str) -> None:
+def run_folder(output_folder: str, run_cloud: bool = True, run_io: bool = True) -> None:
     output_folder = convert_to_short_path(output_folder)
     my_print(f"Processing folder: {output_folder}")
-    psrcloud_commands_list = sc.PSRCloudCommandsList(output_folder)
+    psrcloud_commands_list = sc.PSRCloudCommandsList(output_folder) if run_cloud else []
     client = (
         psr.cloud.Client()
         if any(
@@ -91,6 +91,8 @@ def run_folder(output_folder: str) -> None:
 
     for thread in threads:
         thread.join()
+    if not run_io:
+        return
     psrio_cases_list = sio.PSRIOCasesList(output_folder)
 
     for psrio_case in psrio_cases_list.get_cases():
@@ -113,13 +115,20 @@ def main() -> int:
         # Bind the cloud console handler to one log for the entire batch.
         start_log_file(convert_to_short_path(output_folder))
         folders = get_output_folders(output_folder, include_subfolders)
-        with open(os.path.join("c:\\", "PSR", "passkey.txt"), "r") as f:
-            passkey = f.read().strip()
-        psr.factory.set_setting("PASSKEY", passkey)
+        if any(folder.run_io for folder in folders):
+            with open(os.path.join("c:\\", "PSR", "passkey.txt"), "r") as f:
+                passkey = f.read().strip()
+            psr.factory.set_setting("PASSKEY", passkey)
         if include_subfolders:
             errors = []
             with ThreadPoolExecutor(max_workers=len(folders)) as executor:
-                jobs = {executor.submit(run_folder, folder): folder for folder in folders}
+                jobs = {
+                    executor.submit(
+                        run_folder, folder.path,
+                        run_cloud=folder.run_cloud, run_io=folder.run_io,
+                    ): folder.path
+                    for folder in folders
+                }
                 for job in as_completed(jobs):
                     try:
                         job.result()
@@ -130,7 +139,7 @@ def main() -> int:
             if errors:
                 raise ValueError("\n".join(errors))
         else:
-            run_folder(folders[0])
+            run_folder(folders[0].path)
     except (ValueError, OSError) as e:
         my_print(f"Error: {e}")
         ctypes.windll.user32.MessageBoxW(0, str(e), "Error", 0x10)

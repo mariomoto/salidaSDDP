@@ -1,6 +1,7 @@
 import pytest
 from unittest.mock import patch, MagicMock
 from utils import (
+    FolderJob,
     load_history,
     add_to_history,
     choose_directory_with_history,
@@ -159,7 +160,7 @@ def test_folder_picker_cancellation_does_not_select_a_folder(browse_then_cancel)
 
 def test_single_folder_mode_does_not_select_children(tmp_path):
     (tmp_path / "child").mkdir()
-    assert get_output_folders(str(tmp_path), False) == [str(tmp_path)]
+    assert get_output_folders(str(tmp_path), False) == [FolderJob(str(tmp_path))]
 
 
 def test_batch_selects_only_complete_listed_folders_in_list_order(tmp_path, capsys):
@@ -171,13 +172,13 @@ def test_batch_selects_only_complete_listed_folders_in_list_order(tmp_path, caps
             (folder / filename).touch()
     (tmp_path / "incomplete" / "psrcloud_commands.csv").touch()
     (tmp_path / "not_a_folder.txt").touch()
-    (tmp_path / "folders.txt").write_text(
-        "zeta\nincomplete\nAlpha\n", encoding="utf-8"
+    (tmp_path / "folders.csv").write_text(
+        "Folder,Cloud,IO\nzeta,1,1\nincomplete,1,1\nAlpha,1,1\n", encoding="utf-8"
     )
 
     folders = get_output_folders(str(tmp_path), True)
 
-    assert folders == [str(tmp_path / "zeta"), str(tmp_path / "Alpha")]
+    assert folders == [FolderJob(str(tmp_path / "zeta")), FolderJob(str(tmp_path / "Alpha"))]
     output = capsys.readouterr().out
     assert str(tmp_path / "incomplete") in output
     assert "missing psrio_commands.csv" in output
@@ -185,7 +186,7 @@ def test_batch_selects_only_complete_listed_folders_in_list_order(tmp_path, caps
 
 def test_batch_reports_when_no_subfolders_have_both_command_files(tmp_path, capsys):
     (tmp_path / "empty").mkdir()
-    (tmp_path / "folders.txt").write_text("empty\n", encoding="utf-8")
+    (tmp_path / "folders.csv").write_text("Folder,Cloud,IO\nempty,1,1\n", encoding="utf-8")
 
     with pytest.raises(ValueError, match="No runnable folders listed"):
         get_output_folders(str(tmp_path), True)
@@ -194,7 +195,7 @@ def test_batch_reports_when_no_subfolders_have_both_command_files(tmp_path, caps
 
 
 def test_batch_requires_folders_file(tmp_path):
-    with pytest.raises(FileNotFoundError, match="folders.txt"):
+    with pytest.raises(FileNotFoundError, match="folders.csv"):
         get_output_folders(str(tmp_path), True)
 
 
@@ -203,12 +204,13 @@ def test_batch_skips_comments_warns_missing_and_accepts_absolute_paths(tmp_path,
     folder.mkdir()
     for filename in ("psrcloud_commands.csv", "psrio_commands.csv"):
         (folder / filename).touch()
-    (tmp_path / "folders.txt").write_text(
-        f"\n #disabled-missing\n#another-missing\nmissing\n{folder}\n{folder.name}\n",
+    (tmp_path / "folders.csv").write_text(
+        f"Folder,Cloud,IO\n\n #disabled-missing\n#another-missing,1,1\n"
+        f"missing,1,1\n{folder},1,1\n{folder.name},1,1\n",
         encoding="utf-8-sig",
     )
 
-    assert get_output_folders(str(tmp_path), True) == [str(folder)]
+    assert get_output_folders(str(tmp_path), True) == [FolderJob(str(folder))]
 
     output = capsys.readouterr().out
     assert f"Warning: folder does not exist: '{tmp_path / 'missing'}'" in output
@@ -218,9 +220,39 @@ def test_batch_skips_comments_warns_missing_and_accepts_absolute_paths(tmp_path,
 
 
 def test_batch_all_commented_entries_produces_no_folder_warnings(tmp_path, capsys):
-    (tmp_path / "folders.txt").write_text("#missing\n  #also-missing\n\n", encoding="utf-8")
+    (tmp_path / "folders.csv").write_text(
+        "Folder,Cloud,IO\n#missing,1,1\n  #also-missing\n\n", encoding="utf-8"
+    )
 
     with pytest.raises(ValueError, match="No runnable folders listed"):
         get_output_folders(str(tmp_path), True)
 
     assert capsys.readouterr().out == ""
+
+
+def test_batch_requires_only_enabled_phase_files(tmp_path, capsys):
+    for folder, filename in [
+        ("cloud,only", "psrcloud_commands.csv"), ("io", "psrio_commands.csv")
+    ]:
+        (tmp_path / folder).mkdir()
+        (tmp_path / folder / filename).touch()
+    (tmp_path / "folders.csv").write_text(
+        'Folder,Cloud,IO\n"cloud,only",1,0\nio,0,1\ndisabled,0,0\n',
+        encoding="utf-8",
+    )
+
+    assert get_output_folders(str(tmp_path), True) == [
+        FolderJob(str(tmp_path / "cloud,only"), True, False),
+        FolderJob(str(tmp_path / "io"), False, True),
+    ]
+    assert "both disabled" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("text", [
+    "", "Wrong,Cloud,IO\n", "Folder,Cloud,IO\njob,2,1\n",
+    "Folder,Cloud,IO\njob,1\n", "Folder,Cloud,IO\n,1,1\n",
+])
+def test_batch_rejects_invalid_csv_header_or_flags(tmp_path, text):
+    (tmp_path / "folders.csv").write_text(text, encoding="utf-8")
+    with pytest.raises(ValueError, match="Expected header|Invalid row"):
+        get_output_folders(str(tmp_path), True)
