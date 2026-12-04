@@ -44,8 +44,8 @@ PSRIO_COMMANDS = ["parquet", "csv"]
 
 HOUR_BLOCKS = {
     "M": set(range(0, 8)),
-    "D": set(range(8, 19)),
-    "N": set(range(19, 24)),
+    "D": set(range(8, 18)),
+    "N": set(range(18, 24)),
 }
 
 HOUR_TO_BLOCK = {
