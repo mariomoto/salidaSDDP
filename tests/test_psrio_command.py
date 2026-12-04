@@ -34,8 +34,8 @@ class TestHourlyBlocks:
     @pytest.mark.parametrize(
         "file, values",
         [
-            ("gerter", [154, 36, 110]),
-            ("cmgbus", [14.0, 4.5, 22.0]),
+            ("gerter", [135, 36, 129]),
+            ("cmgbus", [13.5, 4.5, 21.5]),
         ],
     )
     @pytest.mark.parametrize("levels", ["B", "HB", "BH"])
@@ -59,7 +59,7 @@ class TestHourlyBlocks:
         pd.testing.assert_frame_equal(result, expected)
 
     @pytest.mark.parametrize(
-        "hour, block", [(0, "M"), (7, "M"), (8, "D"), (18, "D"), (19, "N"), (23, "N")]
+        "hour, block", [(0, "M"), (7, "M"), (8, "D"), (17, "D"), (18, "N"), (23, "N")]
     )
     def test_block_boundaries(self, hour, block):
         from PSRTools.PSRIOCommand import PSRIOCommand
@@ -91,7 +91,7 @@ class TestHourlyBlocks:
             [[2026], [1], [1], ["D", "M", "N"]],
             names=["year", "month", "day", "block"],
         )
-        expected = pd.DataFrame({"plant": [44.0, 32.0, 20.0]}, index=expected_index)
+        expected = pd.DataFrame({"plant": [40.0, 32.0, 24.0]}, index=expected_index)
         pd.testing.assert_frame_equal(result, expected)
 
     def test_preserves_hourly_resolution_without_B(self):

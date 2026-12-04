@@ -43,7 +43,7 @@ UML/
 | `M` | month | |
 | `D` | day | Only present for hourly resolution |
 | `H` | hour | Only present for hourly resolution |
-| `B` | hour (hourly); block (block resolution) | Hourly: replaces `hour` with `block` and aggregates within daily blocks `M` (0-7), `D` (8-18), `N` (19-23), defined in `PSRTools.Parameters.HOUR_BLOCKS`; takes precedence over `H`. Block resolution: aggregates all blocks as before. |
+| `B` | hour (hourly); block (block resolution) | Hourly: replaces `hour` with `block` and aggregates within daily blocks `M` (0-7), `D` (8-17), `N` (18-23), defined in `PSRTools.Parameters.HOUR_BLOCKS`; takes precedence over `H`. Block resolution: aggregates all blocks as before. |
 | `S` | scenario | Applied after primary aggregation (mean across scenarios) |
 | `X` | (none) | Preserves all index levels |
 
