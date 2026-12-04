@@ -4,6 +4,7 @@ import inspect
 import pandas as pd
 import os
 import psr.factory
+from PSRTools.FactoryLock import PSR_FACTORY_LOCK
 from PSRTools.Parameters import DICT_PSRFILE_PSRIOOBJECT
 from PSRTools.Parameters import LIST_PSRIOOBJECT
 from PSRTools.Parameters import PSRIO_COMMANDS, parse_formats
@@ -19,7 +20,8 @@ class PSRIOCase:
         self.output_path = output_path
         self.pathname = psr_study_path
         self.original_path = original_path
-        self.study: psr.factory.Study = psr.factory.load_study(psr_study_path)
+        with PSR_FACTORY_LOCK:
+            self.study: psr.factory.Study = psr.factory.load_study(psr_study_path)
         self.psrio_commands: defaultdict[str, List[PSRIOCommand]] = defaultdict(list)
 
         self.gen_bus_dict = defaultdict(str)
@@ -28,44 +30,56 @@ class PSRIOCase:
         with open(gen_bus_filepath, "w", encoding="utf-8") as f:
             f.write("genName,genCode,busName,busCode,tech\n")
             for psrio_object in LIST_PSRIOOBJECT:
-                plants = self.study.get(psrio_object)
+                with PSR_FACTORY_LOCK:
+                    plants = self.study.get(psrio_object)
                 assert isinstance(plants, list)
                 for plant in plants:
                     bus = self.get_bus(plant)
                     if isinstance(bus, psr.factory.api.DataObject):
-                        plant_name = plant.name.strip()
+                        with PSR_FACTORY_LOCK:
+                            plant_name = plant.name.strip()
+                            plant_code = plant.code
+                            bus_name = bus.name.strip()
+                            bus_code = bus.code
                         if plant_name[3] == ".":
                             tech = plant_name[0:3]
                         else:
                             tech = "HID"
                         f.write(
-                            f"{plant_name},{plant.code},{bus.name.strip()},{bus.code},{tech}\n"
+                            f"{plant_name},{plant_code},{bus_name},{bus_code},{tech}\n"
                         )
-                        self.gen_bus_dict[plant.name.strip()] = bus.name.strip()
+                        self.gen_bus_dict[plant_name] = bus_name
         busbar_filepath = os.path.join(self.output_path, "busbar.csv")
-        busbars = self.study.get("Bus")
+        with PSR_FACTORY_LOCK:
+            busbars = self.study.get("Bus")
         assert isinstance(busbars, list)
         with open(busbar_filepath, "w", encoding="utf-8") as f:
             f.write("busName,busCode,latitude,longitude\n")
             for bus in busbars:
-                lat = bus.get('Latitude')
-                lon = bus.get('Longitude')
+                with PSR_FACTORY_LOCK:
+                    lat = bus.get('Latitude')
+                    lon = bus.get('Longitude')
+                    bus_name = bus.name.strip()
+                    bus_code = bus.code
                 if isinstance(lat, list):
                     lat = lat[0] if lat else ""
                 if isinstance(lon, list):
                     lon = lon[0] if lon else ""
-                f.write(f"{bus.name.strip()},{bus.code},{lat},{lon}\n")
+                f.write(f"{bus_name},{bus_code},{lat},{lon}\n")
 
-        initial_year = self.study.get("InitialYear")
+        with PSR_FACTORY_LOCK:
+            initial_year = self.study.get("InitialYear")
         if not isinstance(initial_year, int):
             raise TypeError("Study InitialYear must be an integer")
         self.initial_year = initial_year
 
-        number_stages = self.study.get("NumberStages")
+        with PSR_FACTORY_LOCK:
+            number_stages = self.study.get("NumberStages")
         if not isinstance(number_stages, int):
             raise TypeError("Study NumberStages must be an integer")
         self.number_stages = number_stages
-        self.number_simulations = self.study.get('NumberSimulations')
+        with PSR_FACTORY_LOCK:
+            self.number_simulations = self.study.get('NumberSimulations')
 
         for string in psrio_commands_strings:
             command, levels, spawn, file, agents = string.split(",")
@@ -115,26 +129,31 @@ class PSRIOCase:
         """Safely get RefBus from plant, trying generators first then direct."""
         # Try generators path
         try:
-            generators = plant.get("RefGenerators")
+            with PSR_FACTORY_LOCK:
+                generators = plant.get("RefGenerators")
             if isinstance(generators, list) and generators:
                 generator = generators[0]
-                return generator.get("RefBus")
+                with PSR_FACTORY_LOCK:
+                    return generator.get("RefBus")
         except Exception:
             pass
 
         # Fallback to direct RefBus
         try:
-            return plant.get("RefBus")
+            with PSR_FACTORY_LOCK:
+                return plant.get("RefBus")
         except Exception as e:
             current_method = (
                 inspect.currentframe().f_code.co_name  # pyright: ignore[reportOptionalMemberAccess]
             )
             current_class = self.__class__.__name__
             prefix = f"{current_class}.{current_method}"
+            with PSR_FACTORY_LOCK:
+                plant_name = plant.name.strip()
             my_print(f"""
 {prefix}: Factory Exception caught: {e}
 {prefix}: Pathname: {self.original_path}.
-{prefix}: Plant: {plant.name.strip()}.
+{prefix}: Plant: {plant_name}.
 {prefix}: Continuing without this plant...
             """)
             return None  # type: ignore

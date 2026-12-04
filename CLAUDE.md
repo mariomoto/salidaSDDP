@@ -12,6 +12,7 @@ utils.py                 — UI helpers (tkinter folder chooser with MRU history
 build.py                 — PyInstaller one-file build script
 
 PSRTools/
+  FactoryLock.py         — Shared lock for concurrent PSR Factory access
   Parameters.py          — Static lookup tables: PSR file ↔ object type mapping, aggregation operations, output formats
   PSRCloudCase.py        — PSRCloudCommand (data class), PSRCloudCommandsList (CSV parser), PSRCloudCase (submit/poll/download via psr.cloud)
   PSRIOCase.py           — PSRIOCase (loads study, writes metadata CSVs, dispatches PSRIO commands), PSRIOCasesList (CSV parser)
@@ -133,6 +134,7 @@ Produces `dist/main.exe` (one-file PyInstaller bundle with `psr.factory` binarie
 - **Paths must be absolute** in both CSV command files; validated at parse time.
 - **PSR Cloud polling**: 60s sleep loop with 30-min status log interval; no configurable timeout.
 - **Threading**: All cloud commands (`Run`, `Download`, `RunDownload`) execute in threads sharing a single `psr.cloud.Client`.
+- **PSR Factory access**: Folder workers share a lock around SDK calls and native object reads; cloud work and non-SDK post-processing can still run concurrently.
 - **Hardcoded passkey path**: `C:\PSR\passkey.txt`.
 - **Command CSV encoding**: UTF-8 (with or without BOM), falling back to Latin-1 with a log message.
 - **No CLI arguments**: All configuration is via the CSV files in the selected folder.

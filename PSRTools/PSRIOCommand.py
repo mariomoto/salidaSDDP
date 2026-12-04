@@ -2,7 +2,13 @@ import pandas as pd
 import os
 import reprlib
 import psr.factory
-from PSRTools.Parameters import DICT_PSRFILE_PSRIOOBJECT, parse_formats, VALID_LEVELS, HOUR_BLOCKS
+from PSRTools.FactoryLock import PSR_FACTORY_LOCK
+from PSRTools.Parameters import (
+    DICT_PSRFILE_PSRIOOBJECT,
+    HOUR_BLOCKS,
+    parse_formats,
+    VALID_LEVELS,
+)
 from utils import my_print
 
 class PSRIOCommand:
@@ -46,40 +52,44 @@ class PSRIOCommand:
         # if self.file == gerter: palnt_object = "ThermalPlant", etc.
         operation_name = " and ".join(f"bin_to_{fmt}" for fmt in self.formats)
         my_print(f"{operation_name}: {psrio_object_type=}.")
-        psrio_objects = self.study.get(psrio_object_type)
+        with PSR_FACTORY_LOCK:
+            psrio_objects = self.study.get(psrio_object_type)
         assert isinstance(psrio_objects, list)
-        if self.agents.strip() == "":
-            # self.local_agents == '' means all agents are selected
-            self.local_agents = ";".join(
-                [psrio_object.name for psrio_object in psrio_objects]
-            )
-        for psrio_object in psrio_objects:
-            # This goes for every psrio_object within the study. It should be reduced down to the chosen psrio_object (agents).
-            psrio_object_name = psrio_object.name.strip()
-            if psrio_object_name in self.local_agents:
-                self.dict_psrio_objects.update({psrio_object_name: psrio_object.code})
+        with PSR_FACTORY_LOCK:
+            if self.agents.strip() == "":
+                # self.local_agents == '' means all agents are selected
+                self.local_agents = ";".join(
+                    [psrio_object.name for psrio_object in psrio_objects]
+                )
+            for psrio_object in psrio_objects:
+                # This goes for every psrio_object within the study. It should be reduced down to the chosen psrio_object (agents).
+                psrio_object_name = psrio_object.name.strip()
+                if psrio_object_name in self.local_agents:
+                    self.dict_psrio_objects.update({psrio_object_name: psrio_object.code})
 
-        load_options = psr.factory.create("DataFrameLoadOptions")
-        assert load_options is not None
-        # if load_options is None, the factory failed to create the object
-        agents_list = self.local_agents.split(";")
-        load_options.set("FilterAgents", agents_list)
+        with PSR_FACTORY_LOCK:
+            load_options = psr.factory.create("DataFrameLoadOptions")
+            assert load_options is not None
+            agents_list = self.local_agents.split(";")
+            load_options.set("FilterAgents", agents_list)
 
         dataframe_pathname = os.path.join(self.pathname, self.file + ".hdr")
         short_pathname = os.path.join("...", os.path.basename(os.path.normpath(self.original_path)), self.file + ".hdr")
         filter_failed = False
         try:
-            df_f_agents = psr.factory.load_dataframe(
-                dataframe_pathname,
-                options=load_options,
-            )
+            with PSR_FACTORY_LOCK:
+                df_f_agents = psr.factory.load_dataframe(
+                    dataframe_pathname,
+                    options=load_options,
+                )
         except psr.factory.api.FactoryException as e:
             # The filter fails if any requested agent is absent from the file: reload unfiltered.
             error_msg = str(e).replace(dataframe_pathname, short_pathname)
             my_print(f"PSRIOCommand.{operation_name}: {error_msg} Retrying without agent filter.")
             filter_failed = True
             try:
-                df_f_agents = psr.factory.load_dataframe(dataframe_pathname)
+                with PSR_FACTORY_LOCK:
+                    df_f_agents = psr.factory.load_dataframe(dataframe_pathname)
             except psr.factory.api.FactoryException as e2:
                 error_msg = str(e2).replace(dataframe_pathname, short_pathname)
                 my_print(f"PSRIOCommand.{operation_name}: {error_msg}")
@@ -88,7 +98,8 @@ class PSRIOCommand:
                     f"Failed to load dataframe from '{short_pathname}': {error_msg}"
                 ) from e2
 
-        df_p_agents = df_f_agents.to_pandas()
+        with PSR_FACTORY_LOCK:
+            df_p_agents = df_f_agents.to_pandas()
 
         if filter_failed:
             df_p_agents.columns = [str(name).strip() for name in df_p_agents.columns]
