@@ -175,18 +175,21 @@ class TestBusDemandScaling:
         study = MagicMock()
         study.get.return_value = [bus]
         cmd = PSRIOCommand(study, "/path", "/orig", fmt, "X", "", file, "")
-        load_options = MagicMock()
         loaded_dataframe = MagicMock()
         loaded_dataframe.to_pandas.return_value = pd.DataFrame(
             {"Bus A": [2]}, index=index
         )
 
         with (
-            patch("psr.factory.create", return_value=load_options),
-            patch("psr.factory.load_dataframe", return_value=loaded_dataframe),
+            patch(
+                "psr.factory.load_dataframe", return_value=loaded_dataframe
+            ) as mock_load_dataframe,
             patch("PSRTools.PSRIOCommand.my_print") as log,
         ):
             result = cmd.process_bin_to_dataframe()
 
+        assert mock_load_dataframe.call_args.kwargs["options"] == {
+            "FilterAgents": ["Bus A"]
+        }
         assert result.iloc[:, 0].tolist() == expected
         assert any(f"{operation}:" in call.args[0] for call in log.call_args_list)

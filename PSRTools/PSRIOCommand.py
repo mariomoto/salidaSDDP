@@ -67,11 +67,8 @@ class PSRIOCommand:
                 if psrio_object_name in self.local_agents:
                     self.dict_psrio_objects.update({psrio_object_name: psrio_object.code})
 
-        with PSR_FACTORY_LOCK:
-            load_options = psr.factory.create("DataFrameLoadOptions")
-            assert load_options is not None
-            agents_list = self.local_agents.split(";")
-            load_options.set("FilterAgents", agents_list)
+        agents_list = self.local_agents.split(";")
+        load_options = {"FilterAgents": agents_list}
 
         dataframe_pathname = os.path.join(self.pathname, self.file + ".hdr")
         short_pathname = os.path.join("...", os.path.basename(os.path.normpath(self.original_path)), self.file + ".hdr")
