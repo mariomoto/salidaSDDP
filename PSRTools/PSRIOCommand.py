@@ -5,7 +5,7 @@ import psr.factory
 from PSRTools.FactoryLock import PSR_FACTORY_LOCK
 from PSRTools.Parameters import (
     DICT_PSRFILE_PSRIOOBJECT,
-    HOUR_BLOCKS,
+    HOUR_TO_BLOCK,
     parse_formats,
     VALID_LEVELS,
 )
@@ -155,12 +155,7 @@ class PSRIOCommand:
             ]
             level_names = ["year", "month", "day", "hour"]
             if hourly_blocks:
-                hour_to_block = {
-                    hour: block
-                    for block, block_hours in HOUR_BLOCKS.items()
-                    for hour in block_hours
-                }
-                level_arrays[-1] = hours.map(hour_to_block)
+                level_arrays[-1] = hours.map(HOUR_TO_BLOCK)
                 level_names[-1] = "block"
         else:
             level_arrays = [

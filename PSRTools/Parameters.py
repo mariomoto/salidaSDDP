@@ -48,6 +48,12 @@ HOUR_BLOCKS = {
     "N": set(range(19, 24)),
 }
 
+HOUR_TO_BLOCK = {
+    hour: block
+    for block, block_hours in HOUR_BLOCKS.items()
+    for hour in block_hours
+}
+
 
 def parse_formats(command: str) -> list[str]:
     """Valid, de-duplicated output formats from a ';'-separated command (e.g. 'csv;parquet')."""
