@@ -221,7 +221,6 @@ def read_command_file(filepath: str) -> io.StringIO:
     try:
         text = data.decode("utf-8-sig")
     except UnicodeDecodeError:
-        my_print(f"Reading '{filepath}' as Latin-1: not valid UTF-8.")
         text = data.decode("latin-1")
     return io.StringIO(text)
 

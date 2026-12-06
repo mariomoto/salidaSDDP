@@ -7,7 +7,16 @@ from utils import (
     choose_directory_with_history,
     convert_to_short_path,
     get_output_folders,
+    read_command_file,
 )
+
+
+def test_latin1_command_file_fallback_is_silent(tmp_path, capsys):
+    filepath = tmp_path / "commands.csv"
+    filepath.write_bytes("caf\u00e9".encode("latin-1"))
+
+    assert read_command_file(str(filepath)).read() == "caf\u00e9"
+    assert capsys.readouterr().out == ""
 
 
 @pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "latin-1"])

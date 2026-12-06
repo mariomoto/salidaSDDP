@@ -136,7 +136,7 @@ Produces `dist/main.exe` (one-file PyInstaller bundle with `psr.factory` binarie
 - **Threading**: All cloud commands (`Run`, `Download`, `RunDownload`) execute in threads sharing a single `psr.cloud.Client`.
 - **PSR Factory access**: Folder workers share a lock around SDK calls and native object reads; cloud work and non-SDK post-processing can still run concurrently.
 - **Hardcoded passkey path**: `C:\PSR\passkey.txt`.
-- **Command CSV encoding**: UTF-8 (with or without BOM), falling back to Latin-1 with a log message.
+- **Command CSV encoding**: UTF-8 (with or without BOM), falling back silently to Latin-1.
 - **No CLI arguments**: All configuration is via the CSV files in the selected folder.
 - **Short-path conversion**: Converts only the parent directory to 8.3 format; final folder name is preserved verbatim. Relative paths and failed conversions raise an error instead of redirecting downloads to the working directory.
 
