@@ -63,5 +63,7 @@ def parse_formats(command: str) -> list[str]:
 
 ALLOWED_EXTENSIONS = {"dat", "hdr", "bin"}
 
+PSRCLOUD_COMMANDS_REQUIRING_CLIENT = {"Run", "RunDownload", "Download"}
+
 ALLOWED_MEMORY_PER_PROCESS_RATIOS = {"2", "4", "8"}
 ALLOWED_NUMBER_OF_PROCESSES = {"64", "128", "192", "256"}

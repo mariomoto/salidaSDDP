@@ -7,6 +7,7 @@ import PSRTools.PSRIOCase as sio
 import psr.cloud
 import psr.factory
 import sys
+from PSRTools.Parameters import PSRCLOUD_COMMANDS_REQUIRING_CLIENT
 from utils import (
     choose_directory_with_history,
     convert_to_short_path,
@@ -50,7 +51,7 @@ def run_folder(output_folder: str, run_cloud: bool = True, run_io: bool = True) 
     client = (
         psr.cloud.Client()
         if any(
-            cmd.command in {"Run", "RunDownload", "Download"}
+            cmd.command in PSRCLOUD_COMMANDS_REQUIRING_CLIENT
             for cmd in psrcloud_commands_list
         )
         else None
