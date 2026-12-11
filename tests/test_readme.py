@@ -27,7 +27,14 @@ def test_hourly_levels_describe_daily_blocks():
     ]
 
 
-@pytest.mark.parametrize("file, report_type", [("gtcmgb", "Sales"), ("demxba", None)])
+@pytest.mark.parametrize(
+    "file, report_type",
+    [
+        ("gtcmgb", "Sales"),
+        ("dmcmgb", "dmcmgb"),
+        ("demxba", None),
+    ],
+)
 def test_contents_line_describes_known_report_types(file, report_type):
     command = SimpleNamespace(
         file=file, units="k$", factor=1, agent_names={1: "A"}, original_path=r"C:\study", levels="X"
@@ -37,3 +44,21 @@ def test_contents_line_describes_known_report_types(file, report_type):
 
     contents = [line for line in lines if line.startswith("Contents:")]
     assert contents == ([f"Contents: {REPORT_DESCRIPTIONS[report_type]}"] if report_type else [])
+
+
+def test_dmcmgb_description_states_kusd():
+    assert REPORT_DESCRIPTIONS["dmcmgb"] == (
+        "Monetary value of energy consumed at each bus, in kUSD, calculated as "
+        "the product of the spot price and energy consumption."
+    )
+
+
+@pytest.mark.parametrize("factor", [1, 0.001, 1000])
+def test_dmcmgb_units_are_thousands_of_dollars_regardless_of_header(factor):
+    command = SimpleNamespace(
+        file="dmcmgb", units="$", factor=factor, agent_names={1: "A"}, original_path=r"C:\study", levels="MDB"
+    )
+
+    lines = describe_report(Report([command], ["year", "month", "day", "block", "scenario"], ["1"]))
+
+    assert "Units:    k$" in lines

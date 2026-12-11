@@ -28,7 +28,11 @@ REPORT_DESCRIPTIONS = {
     "Sales": "Revenues from each power plant's energy production sold on the spot market.",
     "coster": "Generation costs of each thermal power plant.",
     "cmgbus": "Average spot energy price (marginal cost) at each bus.",
+    "dmcmgb": "Monetary value of energy consumed at each bus, in kUSD, calculated as the product of the spot price and energy consumption.",
 }
+
+# Output units that override the source file header, keyed by PSR file name.
+REPORT_UNITS = {"dmcmgb": "k$"}
 
 
 @dataclass
@@ -85,7 +89,8 @@ def describe_report(report: Report) -> list[str]:
     units: dict[str, list[str]] = {}
     names: dict[str, list[str]] = {}
     for command in report.commands:
-        unit_files = units.setdefault(scaled_unit(command.units, command.factor), [])
+        unit = REPORT_UNITS.get(command.file) or scaled_unit(command.units, command.factor)
+        unit_files = units.setdefault(unit, [])
         if command.file not in unit_files:
             unit_files.append(command.file)
         for code, name in command.agent_names.items():
