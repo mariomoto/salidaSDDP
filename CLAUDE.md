@@ -20,6 +20,7 @@ PSRTools/
   PSRCloudCase.py        — PSRCloudCommand (data class), PSRCloudCommandsList (CSV parser), PSRCloudCase (submit/poll/download via psr.cloud)
   PSRIOCase.py           — PSRIOCase (loads study, writes metadata CSVs, dispatches PSRIO commands), PSRIOCasesList (CSV parser)
   PSRIOCommand.py        — PSRIOCommand: reads .hdr/.bin binary data via psr.factory, applies agent filtering, resolution-aware temporal groupby, factor scaling, saves to parquet/csv
+  Readme.py              — Writes README.txt describing each saved report: contents, units, sources, levels, and the name of every agent code
 
 UML/
   salidasSDDP.drawio     — Architecture diagram (draw.io)
@@ -34,8 +35,8 @@ android/                 — Android companion app (Kotlin, Jetpack Compose); re
 ### Data Flow
 
 1. User selects an output folder containing `psrcloud_commands.csv` and `psrio_commands.csv`.
-2. **Cloud phase** — For each row in `psrcloud_commands.csv`, the tool runs/downloads cases on PSR Cloud (threaded). Commands: `Run`, `Download`, `RunDownload`. On `CloudError`, retries without price optimization before giving up.
-3. **Post-processing phase** — For each row in `psrio_commands.csv`, loads the SDDP study with `psr.factory`, reads binary output files, applies resolution-aware temporal aggregation (supports both hourly and block granularity), and writes results as Parquet or CSV.
+2. **Cloud phase** — For each row in `psrcloud_commands.csv`, the tool runs/downloads cases on PSR Cloud (threaded). Commands: `Run`, `Download`, `RunDownload`. On `CloudError`, retries without price optimization before giving up. Downloads of unfinished cases are skipped and the status is logged. Before downloading, the case's PSR Cloud file list is checked: cases with no result files (for example, a stale case id) are skipped, and requested files missing on PSR Cloud are logged. If the list cannot be retrieved, the download proceeds.
+3. **Post-processing phase** — For each row in `psrio_commands.csv`, loads the SDDP study with `psr.factory`, reads binary output files, applies resolution-aware temporal aggregation (supports both hourly and block granularity), and writes results as Parquet or CSV. Rows whose `.hdr`/`.bin` files are missing are reported once and skipped.
 
 ### Key Input Files (expected in output folder)
 
@@ -71,6 +72,15 @@ android/                 — Android companion app (Kotlin, Jetpack Compose); re
 - `busbar.csv` — Bus listing (`busName,busCode,latitude,longitude`)
 - `study.csv` — Study metadata (InitialYear, NumberStages, NumberSimulations)
 - `*.parquet` / `*.csv` — Aggregated time-series results per object type
+- `README.txt` — Plain-text description of every report file saved in the run.
+  For each file, it gives a plain-language summary of its contents (for
+  `EnergyOutputs`, `Sales`, `coster`, and `cmgbus` reports; texts in
+  `REPORT_DESCRIPTIONS` in `PSRTools/Readme.py`), then lists the units, source
+  SDDP files, study folders, index columns, and applied levels, plus the
+  `genName`/`busName` (or other agent name) for every column code. Units come
+  from each result file's header and are adjusted for any scaling (for example,
+  `MWh` ÷ 1000 becomes `GWh`). Rewritten after each IO phase that saves at least
+  one report.
 
 Both formats append rows from all study folders targeting the same output
 filename within a run, aligning columns by agent code even when folders contain
