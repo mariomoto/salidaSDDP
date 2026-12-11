@@ -29,7 +29,9 @@ class PSRCloudCommand:
         extensions: str,
     ):
         self.command = command
-        self.casename = Path(original_path).name
+        path = Path(original_path)
+        folders = path.parts[1:] if path.anchor else path.parts
+        self.casename = "_".join(folders[-3:])
         self.pathname = psr_study_path
         self.original_path = original_path
         self.parent_id = parent_id
