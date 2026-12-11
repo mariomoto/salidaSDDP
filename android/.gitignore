@@ -1,0 +1,10 @@
+# The repository root ignores *.xml; Android manifests and resources are XML.
+!*.xml
+
+.gradle/
+.kotlin/
+build/
+local.properties
+.idea/
+*.iml
+captures/
