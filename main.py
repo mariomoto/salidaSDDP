@@ -107,6 +107,35 @@ def run_folder(output_folder: str, run_cloud: bool = True, run_io: bool = True) 
     psrio_cases_list.run_psrio_commands()
 
 
+def run_batch(output_folder: str, include_subfolders: bool) -> None:
+    folders = get_output_folders(output_folder, include_subfolders)
+    if any(folder.run_io for folder in folders):
+        with open(os.path.join("c:\\", "PSR", "passkey.txt"), "r") as f:
+            passkey = f.read().strip()
+        psr.factory.set_setting("PASSKEY", passkey)
+    if include_subfolders:
+        errors = []
+        with ThreadPoolExecutor(max_workers=len(folders)) as executor:
+            jobs = {
+                executor.submit(
+                    run_folder, folder.path,
+                    run_cloud=folder.run_cloud, run_io=folder.run_io,
+                ): folder.path
+                for folder in folders
+            }
+            for job in as_completed(jobs):
+                try:
+                    job.result()
+                except (ValueError, OSError) as e:
+                    error = f"{jobs[job]}: {e}"
+                    my_print(f"Folder failed: {error}")
+                    errors.append(error)
+        if errors:
+            raise ValueError("\n".join(errors))
+    else:
+        run_folder(folders[0].path)
+
+
 def main() -> int:
     output_folder, include_subfolders = choose_directory_with_history()
     if not output_folder:
@@ -115,32 +144,7 @@ def main() -> int:
     try:
         # Bind the cloud console handler to one log for the entire batch.
         start_log_file(convert_to_short_path(output_folder))
-        folders = get_output_folders(output_folder, include_subfolders)
-        if any(folder.run_io for folder in folders):
-            with open(os.path.join("c:\\", "PSR", "passkey.txt"), "r") as f:
-                passkey = f.read().strip()
-            psr.factory.set_setting("PASSKEY", passkey)
-        if include_subfolders:
-            errors = []
-            with ThreadPoolExecutor(max_workers=len(folders)) as executor:
-                jobs = {
-                    executor.submit(
-                        run_folder, folder.path,
-                        run_cloud=folder.run_cloud, run_io=folder.run_io,
-                    ): folder.path
-                    for folder in folders
-                }
-                for job in as_completed(jobs):
-                    try:
-                        job.result()
-                    except (ValueError, OSError) as e:
-                        error = f"{jobs[job]}: {e}"
-                        my_print(f"Folder failed: {error}")
-                        errors.append(error)
-            if errors:
-                raise ValueError("\n".join(errors))
-        else:
-            run_folder(folders[0].path)
+        run_batch(output_folder, include_subfolders)
     except (ValueError, OSError) as e:
         my_print(f"Error: {e}")
         ctypes.windll.user32.MessageBoxW(0, str(e), "Error", 0x10)

@@ -207,10 +207,14 @@ class _Tee:
         return getattr(self.stream, name)
 
 
-def start_log_file(folder: str) -> str:
+def open_log_file(folder: str) -> tuple[str, io.TextIOWrapper]:
     now = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
     log_path = os.path.join(folder, f"salidasSDDP{now}.log")
-    log_file = open(log_path, "a", encoding="utf-8", buffering=1)
+    return log_path, open(log_path, "a", encoding="utf-8", buffering=1)
+
+
+def start_log_file(folder: str) -> str:
+    log_path, log_file = open_log_file(folder)
     sys.stdout = _Tee(sys.stdout, log_file)
     sys.stderr = _Tee(sys.stderr, log_file)
     return log_path
