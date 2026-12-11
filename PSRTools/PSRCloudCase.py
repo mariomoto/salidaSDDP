@@ -145,12 +145,38 @@ class PSRCloudCase:
                         extensions.append(ext)
                     else:
                         my_print(f"Extensión no válida: {ext!r}")
+                if not self.has_remote_results(output_files):
+                    return
                 self.client.download_results(
                     self.psrcloud_command.id,
                     self.psrcloud_command.pathname,
                     output_files,
                     extensions,
                 )
+            else:
+                my_print(
+                    f"{self.psrcloud_command.casename}({self.psrcloud_command.id}): download skipped, status: {status_msg}"
+                )
+
+    def has_remote_results(self, output_files: List[str]) -> bool:
+        """Log requested files absent on PSR Cloud; False if the case has no results at all."""
+        label = f"{self.psrcloud_command.casename}({self.psrcloud_command.id})"
+        try:
+            remote_files = self.client.list_download_files(self.psrcloud_command.id)
+        except Exception as e:
+            # Best-effort check: never block a download that might still succeed.
+            my_print(f"{label}: could not list result files on PSR Cloud: {e}")
+            return True
+        available = {str(f["name"]).lower() for f in remote_files if f.get("name")}
+        if not available:
+            my_print(
+                f"{label}: PSR Cloud has no result files for this case; nothing downloaded. Check the case id."
+            )
+            return False
+        missing = [name for name in output_files if name.lower() not in available]
+        if missing:
+            my_print(f"{label}: requested files not available on PSR Cloud: {', '.join(missing)}")
+        return True
 
     def try_run_study(self):
         self.case = psr.cloud.Case(
