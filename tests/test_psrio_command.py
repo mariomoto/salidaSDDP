@@ -1,3 +1,5 @@
+import os
+
 import pytest
 import pandas as pd
 from unittest.mock import MagicMock, patch
@@ -28,6 +30,30 @@ class TestLevelsValidation:
             study = MagicMock()
             with pytest.raises(ValueError, match="Invalid level characters"):
                 PSRIOCommand(study, "/path", "/orig", "parquet", "YZQ", "", "gerter", "")
+
+
+class TestMissingResultFiles:
+    @pytest.mark.parametrize(
+        "existing, missing",
+        [((), "gtcmgb.hdr, gtcmgb.bin"), (("hdr",), "gtcmgb.bin")],
+    )
+    def test_reports_missing_files_without_loading(self, tmp_path, existing, missing):
+        from PSRTools.PSRIOCommand import PSRIOCommand
+
+        for ext in existing:
+            (tmp_path / f"gtcmgb.{ext}").touch()
+        cmd = PSRIOCommand(
+            MagicMock(), str(tmp_path), r"C:\study\2032", "csv", "MDB", "", "gtcmgb", "CAR.CTA"
+        )
+
+        with (
+            patch("psr.factory.load_dataframe") as load_dataframe,
+            pytest.raises(FileNotFoundError) as excinfo,
+        ):
+            cmd.process_bin_to_dataframe()
+
+        assert str(excinfo.value) == f"{missing} not found in '{os.path.join('...', '2032')}'."
+        load_dataframe.assert_not_called()
 
 
 class TestHourlyBlocks:
@@ -166,16 +192,19 @@ class TestBusDemandScaling:
         "fmt, operation",
         [("csv", "bin_to_csv"), ("parquet", "bin_to_parquet")],
     )
-    def test_scales_based_on_hourly_resolution(self, file, index, expected, fmt, operation):
+    def test_scales_based_on_hourly_resolution(self, tmp_path, file, index, expected, fmt, operation):
         from PSRTools.PSRIOCommand import PSRIOCommand
 
+        for ext in ("hdr", "bin"):
+            (tmp_path / f"{file}.{ext}").touch()
         bus = MagicMock()
         bus.name = "Bus A"
         bus.code = 1
         study = MagicMock()
         study.get.return_value = [bus]
-        cmd = PSRIOCommand(study, "/path", "/orig", fmt, "X", "", file, "")
+        cmd = PSRIOCommand(study, str(tmp_path), "/orig", fmt, "X", "", file, "")
         loaded_dataframe = MagicMock()
+        loaded_dataframe.get.return_value = "k$"
         loaded_dataframe.to_pandas.return_value = pd.DataFrame(
             {"Bus A": [2]}, index=index
         )
@@ -193,3 +222,5 @@ class TestBusDemandScaling:
         }
         assert result.iloc[:, 0].tolist() == expected
         assert any(f"{operation}:" in call.args[0] for call in log.call_args_list)
+        assert cmd.agent_names == {1: "Bus A"}
+        assert cmd.units == "k$"

@@ -9,6 +9,7 @@ from PSRTools.Parameters import DICT_PSRFILE_PSRIOOBJECT
 from PSRTools.Parameters import LIST_PSRIOOBJECT
 from PSRTools.Parameters import PSRIO_COMMANDS, parse_formats
 from PSRTools.PSRIOCommand import PSRIOCommand
+from PSRTools.Readme import Report, write_readme
 from utils import my_print, convert_to_short_path, read_command_file
 
 
@@ -169,7 +170,9 @@ class PSRIOCase:
         return ";".join(bus_agents_list)
 
     def run_psrio_commands(
-        self, year_frames: dict[str, list[pd.DataFrame]] | None = None
+        self,
+        year_frames: dict[str, list[pd.DataFrame]] | None = None,
+        reports: dict[str, Report] | None = None,
     ):
         for base_filename, psrio_command_list in self.psrio_commands.items():
             # Each .bin is read and aggregated once, regardless of how many formats request it.
@@ -218,6 +221,12 @@ class PSRIOCase:
                     my_print(
                         f"PSRIOCase.run_psrio_commands: Exception caught while saving {filepath}: {e}"
                     )
+                else:
+                    if reports is not None and selected:
+                        report = reports.setdefault(os.path.basename(filepath), Report())
+                        report.commands += [frames[i][0] for i in selected]
+                        report.index = [str(name) for name in df.index.names]
+                        report.columns = [str(column) for column in df.columns]
 
     def is_output_up_to_date(
         self, filepath: str, psrio_command_list: List[PSRIOCommand]
@@ -240,6 +249,7 @@ class PSRIOCase:
 class PSRIOCasesList:
     def __init__(self, output_path: str):
 
+        self.output_path = output_path
         psrio_commands: defaultdict[str, list[str]] = defaultdict(list)
         original_paths: dict[str, str] = {}
         with read_command_file(os.path.join(output_path, "psrio_commands.csv")) as f:
@@ -292,5 +302,9 @@ class PSRIOCasesList:
 
     def run_psrio_commands(self):
         year_frames: dict[str, list[pd.DataFrame]] = {}
+        reports: dict[str, Report] = {}
         for case in self.psrio_cases_list:
-            case.run_psrio_commands(year_frames)
+            case.run_psrio_commands(year_frames, reports)
+        if reports:
+            readme_path = write_readme(self.output_path, reports)
+            my_print(f"PSRIOCasesList: report description written to {readme_path}.")

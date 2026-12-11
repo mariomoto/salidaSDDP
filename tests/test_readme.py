@@ -1,0 +1,39 @@
+import pytest
+from types import SimpleNamespace
+
+from PSRTools.Readme import REPORT_DESCRIPTIONS, Report, describe_levels, describe_report, scaled_unit
+
+
+@pytest.mark.parametrize(
+    "unit, factor, expected",
+    [
+        ("GWh", 1, "GWh"),
+        ("MWh", 1000, "GWh"),
+        ("GWh", 0.001, "MWh"),
+        ("k$", 1000, "M$"),
+        ("m3/s", 1000, "m3/s (values divided by 1000)"),
+        ("", 0.001, "unknown (values multiplied by 1000)"),
+    ],
+)
+def test_scaled_unit_reflects_applied_factor(unit, factor, expected):
+    assert scaled_unit(unit, factor) == expected
+
+
+def test_hourly_levels_describe_daily_blocks():
+    assert describe_levels("MDHB", "sum", hourly=True) == [
+        "M  months summed (month = 1)",
+        "D  days summed (day = 1)",
+        "B  hours summed into daily blocks M (00-07 h), D (08-17 h), N (18-23 h)",
+    ]
+
+
+@pytest.mark.parametrize("file, report_type", [("gtcmgb", "Sales"), ("demxba", None)])
+def test_contents_line_describes_known_report_types(file, report_type):
+    command = SimpleNamespace(
+        file=file, units="k$", factor=1, agent_names={1: "A"}, original_path=r"C:\study", levels="X"
+    )
+
+    lines = describe_report(Report([command], ["year"], ["1"]))
+
+    contents = [line for line in lines if line.startswith("Contents:")]
+    assert contents == ([f"Contents: {REPORT_DESCRIPTIONS[report_type]}"] if report_type else [])

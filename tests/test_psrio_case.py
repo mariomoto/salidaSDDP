@@ -1,4 +1,5 @@
 from unittest.mock import MagicMock, patch
+import re
 
 import pandas as pd
 import pytest
@@ -131,6 +132,52 @@ def test_year_aggregation_combines_folders(tmp_path, formats, levels, file):
             result = pd.read_parquet(filepath)
             expected_output = expected
         pd.testing.assert_frame_equal(result, expected_output, check_dtype=False)
+
+
+def test_readme_lists_units_and_name_of_every_reported_code(tmp_path):
+    studies = []
+    results = []
+    rows = ["command,psr_study_path,levels,spawn,file,agents\n"]
+    for year, file, units, factor, agents in [
+        (2026, "gerter", "GWh", 1, {101: "CAR.A", 102: "GNL.B"}),
+        (2027, "gerbat", "MWh", 1000, {201: "BAT.C"}),
+    ]:
+        study = MagicMock()
+        metadata = {"InitialYear": year, "NumberStages": 12, "NumberSimulations": 1}
+        study.get.side_effect = lambda name, metadata=metadata: metadata.get(name, [])
+        studies.append(study)
+        index = pd.MultiIndex.from_tuples(
+            [(year, 1, 1, 1)], names=["year", "month", "block", "scenario"]
+        )
+        frame = pd.DataFrame([[1.0] * len(agents)], columns=list(agents), index=index)
+        results.append((agents, units, factor, frame))
+        rows.append(f"csv;parquet,{tmp_path / str(year)},MB,,{file},\n")
+
+    def process(command):
+        command.agent_names, command.units, command.factor, frame = results.pop(0)
+        return frame
+
+    (tmp_path / "psrio_commands.csv").write_text("".join(rows), encoding="latin-1")
+    with (
+        patch("psr.factory.load_study", side_effect=studies),
+        patch("PSRTools.PSRIOCase.convert_to_short_path", side_effect=lambda path: path),
+        patch(
+            "PSRTools.PSRIOCommand.PSRIOCommand.process_bin_to_dataframe",
+            autospec=True,
+            side_effect=process,
+        ),
+    ):
+        PSRIOCasesList(str(tmp_path)).run_psrio_commands()
+
+    readme = (tmp_path / "README.txt").read_text(encoding="utf-8")
+    assert "\nEnergyOutputsMB.csv, EnergyOutputsMB.parquet\n" in readme
+    assert re.search(r"^Units:\s+GWh$", readme, re.MULTILINE)
+    assert re.search(r"^Source:\s+gerter, gerbat \(ThermalPlant, Battery\)$", readme, re.MULTILINE)
+    assert str(tmp_path / "2026") in readme and str(tmp_path / "2027") in readme
+    assert "B  blocks summed (block = 1)" in readme
+    assert re.search(r"^  genCode  genName$", readme, re.MULTILINE)
+    for code, name in [(101, "CAR.A"), (102, "GNL.B"), (201, "BAT.C")]:
+        assert re.search(rf"^  {code}\s+{re.escape(name)}$", readme, re.MULTILINE)
 
 
 @pytest.mark.parametrize("field", ["InitialYear", "NumberStages"])

@@ -34,6 +34,11 @@ class PSRIOCommand:
         self.agents = agents
         self.local_agents = agents
         self.dict_psrio_objects = dict()
+        # Filled by process_bin_to_dataframe for the README: reported code -> agent name,
+        # the source file's units, and the divisor applied to its values.
+        self.agent_names: dict[int, str] = {}
+        self.units = ""
+        self.factor: float = 1
 
         invalid_chars = set(self.levels) - VALID_LEVELS
         if invalid_chars:
@@ -46,6 +51,17 @@ class PSRIOCommand:
         return f"PSRIOCommand(command={self.command}, levels={self.levels}, spawn={self.spawn}, file={self.file}, agents={self.agents})"
 
     def process_bin_to_dataframe(self) -> pd.DataFrame:
+
+        dataframe_pathname = os.path.join(self.pathname, self.file + ".hdr")
+        short_folder = os.path.join("...", os.path.basename(os.path.normpath(self.original_path)))
+        short_pathname = os.path.join(short_folder, self.file + ".hdr")
+        missing = [
+            f"{self.file}.{ext}"
+            for ext in ("hdr", "bin")
+            if not os.path.isfile(os.path.join(self.pathname, f"{self.file}.{ext}"))
+        ]
+        if missing:
+            raise FileNotFoundError(f"{', '.join(missing)} not found in '{short_folder}'.")
 
         # keys = {gerter, gerhid, gerbat, gergnd,}
         psrio_object_type = DICT_PSRFILE_PSRIOOBJECT[self.file].object_type
@@ -70,8 +86,6 @@ class PSRIOCommand:
         agents_list = self.local_agents.split(";")
         load_options = {"FilterAgents": agents_list}
 
-        dataframe_pathname = os.path.join(self.pathname, self.file + ".hdr")
-        short_pathname = os.path.join("...", os.path.basename(os.path.normpath(self.original_path)), self.file + ".hdr")
         filter_failed = False
         try:
             with PSR_FACTORY_LOCK:
@@ -97,6 +111,11 @@ class PSRIOCommand:
 
         with PSR_FACTORY_LOCK:
             df_p_agents = df_f_agents.to_pandas()
+            try:
+                units = df_f_agents.get("Units")
+            except psr.factory.api.FactoryException:
+                units = ""
+        self.units = units.strip() if isinstance(units, str) else ""
 
         if filter_failed:
             df_p_agents.columns = [str(name).strip() for name in df_p_agents.columns]
@@ -113,17 +132,18 @@ class PSRIOCommand:
                 )
             df_p_agents = df_p_agents[list(dict.fromkeys(present))]
 
-        df_p_agents.columns = [
-            self.dict_psrio_objects[name] for name in df_p_agents.columns.tolist()
-        ]
+        names = df_p_agents.columns.tolist()
+        codes = [self.dict_psrio_objects[name] for name in names]
+        self.agent_names = dict(zip(codes, names))
+        df_p_agents.columns = codes
 
         has_hour = "hour" in df_p_agents.index.names
         df_p_agents = self.group_by(df_p_agents)
 
-        factor = DICT_PSRFILE_PSRIOOBJECT[self.file].factor
+        self.factor = DICT_PSRFILE_PSRIOOBJECT[self.file].factor
         if self.file in {"tarimn", "dmcmgb"} and not has_hour:
-            factor = 1000
-        df_p_agents /= factor
+            self.factor = 1000
+        df_p_agents /= self.factor
 
         return df_p_agents
 
