@@ -4,11 +4,14 @@
 
 Windows desktop tool that orchestrates PSR SDDP energy model studies: submits cases to PSR Cloud for execution, downloads results, and post-processes binary output files into Parquet/CSV using the `psr.factory` SDK.
 
+An Android companion app (`android/`) drives the same runs remotely through `server.py`, an HTTP API served from the Windows PC; all PSR work still happens on the PC.
+
 ## Architecture
 
 ```text
 main.py                  — Entry point: folder picker → cloud runs → PSRIO post-processing
 utils.py                 — UI helpers (tkinter folder chooser with MRU history), logging, Win32 short-path conversion
+server.py                — HTTP API for the Android app: MRU history, PC folder browser, one background run with a live log
 build.py                 — PyInstaller one-file build script
 
 PSRTools/
@@ -20,6 +23,12 @@ PSRTools/
 
 UML/
   salidasSDDP.drawio     — Architecture diagram (draw.io)
+
+android/                 — Android companion app (Kotlin, Jetpack Compose); remote UI for server.py
+  app/src/main/java/io/github/mariomoto/salidasddp/
+    data/ApiClient.kt    — Blocking HTTP/JSON client for the server.py API
+    ui/AppViewModel.kt   — Screen state, run polling, error handling
+    ui/*Screen.kt        — Connection, Choose Folder (MRU + folders.csv toggle), Browse, Run log
 ```
 
 ### Data Flow
@@ -120,6 +129,36 @@ Log messages from concurrent folders may interleave. Invalid commands or file
 access errors are reported with the affected folder; other jobs finish before
 the batch displays the errors and exits unsuccessfully.
 
+### Run from Android (remote companion)
+
+The Android app mirrors the desktop flow, but every PSR Cloud and PSR Factory
+operation still runs on the Windows PC, with the same prerequisites as above.
+PSR Cloud credentials must work there without an interactive prompt.
+
+1. On the PC, start the API server (options: `--host`, default `0.0.0.0`; `--port`, default `8765`):
+
+   ```powershell
+   python server.py
+   ```
+
+   It prints the server URL and a token. The token is created once in
+   `~/.salidasddp_server_token`; delete that file to issue a new one. Allow
+   `python.exe` through Windows Firewall when prompted.
+2. Install the APK on the phone, open it, and enter the server URL and token.
+   The phone must reach the PC on the same network or a VPN.
+3. **Choose Folder** lists the PC's recent folders (the desktop picker's MRU
+   history) and the **Run folders listed in folders.csv** toggle. Select a folder
+   and tap **Use Selected**, double-tap it, or tap **Browse New…** to navigate the
+   PC's drives (**Go to…** accepts any path, including UNC shares).
+4. The **Run** screen streams the run's log until it finishes; a failure shows
+   the same error text as the desktop dialog. Closing the app does not stop the
+   run, and the latest run is shown when the app reopens.
+
+The server accepts one run at a time; starting another returns HTTP 409 and the
+app opens the active run. Runs write the usual `salidasSDDP<timestamp>.log` in
+the selected folder and update the MRU history. The latest run's last 10,000
+log lines are kept in memory. Runs cannot be cancelled from the app.
+
 ### Build standalone executable
 
 ```powershell
@@ -127,6 +166,23 @@ python build.py
 ```
 
 Produces `dist/main.exe` (one-file PyInstaller bundle with `psr.factory` binaries embedded).
+
+### Build the Android APK
+
+Requires JDK 17 and an Android SDK with `platforms;android-37.2` and
+`build-tools;36.0.0`, referenced by `sdk.dir` in `android/local.properties` or by
+`ANDROID_HOME`.
+
+```powershell
+cd android
+$env:JAVA_HOME = "<path to JDK 17>"
+.\gradlew.bat assembleDebug testDebugUnitTest lintDebug
+```
+
+Produces `android/app/build/outputs/apk/debug/salidaSDDP-debug.apk` (debug-signed;
+install with `adb install` or by opening it on the phone). Toolchain: AGP 9.5.3,
+Gradle 9.8.1 (the newest Gradle fully supported by Kotlin 2.5.0), Compose BOM
+2026.12.00, minSdk 26, compileSdk 37.2, targetSdk 37.
 
 ## Key Constraints
 
@@ -137,7 +193,9 @@ Produces `dist/main.exe` (one-file PyInstaller bundle with `psr.factory` binarie
 - **PSR Factory access**: Folder workers share a lock around SDK calls and native object reads; cloud work and non-SDK post-processing can still run concurrently.
 - **Hardcoded passkey path**: `C:\PSR\passkey.txt`.
 - **Command CSV encoding**: UTF-8 (with or without BOM), falling back silently to Latin-1.
-- **No CLI arguments**: All configuration is via the CSV files in the selected folder.
+- **No CLI arguments**: All configuration is via the CSV files in the selected folder (`server.py` only takes `--host`/`--port`).
+- **Remote API security**: `server.py` serves plain HTTP authenticated with a bearer token; expose it only on trusted networks or a VPN.
+- **Remote run output**: `server.py` permanently routes `sys.stdout`/`sys.stderr` so output from any thread (including `psr.cloud` log handlers) reaches the active run's log; HTTP request logs go to the console only.
 - **Short-path conversion**: Converts only the parent directory to 8.3 format; final folder name is preserved verbatim. Relative paths and failed conversions raise an error instead of redirecting downloads to the working directory.
 
 ## Pending / Inferred TODOs
@@ -148,3 +206,4 @@ Produces `dist/main.exe` (one-file PyInstaller bundle with `psr.factory` binarie
 4. ~~**MRU history file**~~ — `load_history()` now prunes entries pointing to non-existent directories.
 5. ~~**`get_bus_agents` silent empty mapping**~~ — `get_bus_agents` now skips plants without a bus mapping.
 6. ~~**`levels` field parsing**~~ — Validation added; invalid characters now raise `ValueError`.
+7. **Android companion** — No run cancellation or background completion notifications (the app polls only while the Run screen is visible), and only a debug-signed APK is built (no release signing config).
