@@ -29,7 +29,7 @@ android/                 — Android companion app (Kotlin, Jetpack Compose); re
   app/src/main/java/io/github/mariomoto/salidasddp/
     data/ApiClient.kt    — Blocking HTTP/JSON client for the server.py API
     ui/AppViewModel.kt   — Screen state, run polling, error handling
-    ui/*Screen.kt        — Connection, Choose Folder (MRU + folders.csv toggle), Browse, Run log
+    ui/*Screen.kt        — Connection, Choose Folder (MRU + folders.csv toggle), Browse, Run log, report README
 ```
 
 ### Data Flow
@@ -161,8 +161,10 @@ PSR Cloud credentials must work there without an interactive prompt.
    and tap **Use Selected**, double-tap it, or tap **Browse New…** to navigate the
    PC's drives (**Go to…** accepts any path, including UNC shares).
 4. The **Run** screen streams the run's log until it finishes; a failure shows
-   the same error text as the desktop dialog. Closing the app does not stop the
-   run, and the latest run is shown when the app reopens.
+   the same error text as the desktop dialog. From **Choose Folder**, tap
+   **View README** on the latest run to read its `README.txt`; batch runs show
+   the reports from each listed folder. Closing the app does not stop the run,
+   and the latest run is shown when the app reopens.
 
 The server accepts one run at a time; starting another returns HTTP 409 and the
 app opens the active run. Runs write the usual `salidasSDDP<timestamp>.log` in
@@ -193,6 +195,9 @@ Produces `android/app/build/outputs/apk/debug/salidaSDDP-debug.apk` (debug-signe
 install with `adb install` or by opening it on the phone). Toolchain: AGP 9.5.3,
 Gradle 9.8.1 (the newest Gradle fully supported by Kotlin 2.5.0), Compose BOM
 2026.12.00, minSdk 26, compileSdk 37.2, targetSdk 37.
+
+Only build or replace the APK when explicitly requested. Code changes and commits
+alone do not trigger an APK update.
 
 ## Key Constraints
 

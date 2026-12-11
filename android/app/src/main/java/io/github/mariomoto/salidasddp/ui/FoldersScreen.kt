@@ -95,7 +95,7 @@ fun FoldersScreen(state: UiState, viewModel: AppViewModel, snackbarHostState: Sn
                 style = MaterialTheme.typography.labelMedium,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
             )
-            state.latestRun?.let { LatestRunCard(it, onView = viewModel::viewLatestRun) }
+            state.latestRun?.let { LatestRunCard(it, onView = viewModel::viewLatestReadme) }
             Text(
                 "Recent folders:",
                 style = MaterialTheme.typography.titleMedium,
@@ -157,7 +157,7 @@ private fun LatestRunCard(run: RunInfo, onView: () -> Unit) {
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            TextButton(onClick = onView) { Text("View") }
+            TextButton(onClick = onView) { Text("View README") }
         }
     }
 }

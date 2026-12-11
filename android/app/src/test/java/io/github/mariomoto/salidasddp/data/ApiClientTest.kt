@@ -118,6 +118,38 @@ class ApiClientTest {
         assertEquals("/api/runs/b2?since=3", server.takeRequest().path)
     }
 
+    @Test
+    fun readmeLoadsTheFileForTheRunAndPropagatesMissingFileErrors() {
+        respond(
+            200,
+            JSONObject()
+                .put("filename", "README.txt")
+                .put(
+                    "readmes",
+                    JSONArray().put(
+                        JSONObject()
+                            .put("folder", "C:\\jobs")
+                            .put("contents", "salidaSDDP results\nEnergyOutputs.csv"),
+                    ),
+                )
+                .toString(),
+        )
+        respond(404, """{"error": "README.txt not found."}""")
+
+        assertEquals(
+            listOf(ReadmeDocument("C:\\jobs", "salidaSDDP results\nEnergyOutputs.csv")),
+            client.readmes("a1"),
+        )
+        val request = server.takeRequest()
+        assertEquals("/api/runs/a1/readme", request.path)
+        assertEquals("Bearer secret", request.getHeader("Authorization"))
+
+        val error = assertThrows(ApiException::class.java) { client.readmes("b2") }
+        assertEquals(404, error.statusCode)
+        assertEquals("README.txt not found.", error.message)
+        assertEquals("/api/runs/b2/readme", server.takeRequest().path)
+    }
+
     private fun respond(code: Int, body: String) {
         server.enqueue(MockResponse().setResponseCode(code).setHeader("Content-Type", "application/json").setBody(body))
     }

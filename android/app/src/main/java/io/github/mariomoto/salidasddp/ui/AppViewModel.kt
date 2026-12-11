@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import io.github.mariomoto.salidasddp.data.ApiClient
 import io.github.mariomoto.salidasddp.data.ApiException
 import io.github.mariomoto.salidasddp.data.FolderListing
+import io.github.mariomoto.salidasddp.data.ReadmeDocument
 import io.github.mariomoto.salidasddp.data.RunConflictException
 import io.github.mariomoto.salidasddp.data.RunInfo
 import io.github.mariomoto.salidasddp.data.RunStatus
@@ -31,7 +32,7 @@ private const val POLL_INTERVAL_MS = 2_000L
 private const val RETRY_INTERVAL_MS = 5_000L
 private const val MAX_LOG_LINES = 10_000
 
-enum class Screen { CONNECTION, FOLDERS, BROWSE, RUN }
+enum class Screen { CONNECTION, FOLDERS, BROWSE, RUN, README }
 
 data class UiState(
     val screen: Screen,
@@ -48,6 +49,8 @@ data class UiState(
     val latestRun: RunInfo? = null,
     val listing: FolderListing? = null,
     val run: RunInfo? = null,
+    val readmes: List<ReadmeDocument> = emptyList(),
+    val readmeError: String? = null,
     val pollError: String? = null,
     val dismissedErrorRunId: String? = null,
     val message: String? = null,
@@ -93,6 +96,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         latestRun = null,
                         listing = null,
                         run = null,
+                        readmes = emptyList(),
+                        readmeError = null,
                     )
                 }
             } catch (e: IOException) {
@@ -171,10 +176,33 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun viewLatestRun() {
+    fun viewLatestReadme() {
         val latest = _state.value.latestRun ?: return
-        // The banner fetched no log lines, so read the whole log from the start.
-        showRun(latest.copy(lines = emptyList(), next = 0))
+        val client = client ?: return
+        loadJob?.cancel()
+        _state.update {
+            it.copy(
+                screen = Screen.README,
+                run = latest,
+                readmes = emptyList(),
+                readmeError = null,
+                loading = true,
+            )
+        }
+        loadJob = viewModelScope.launch {
+            try {
+                val readmes = withContext(Dispatchers.IO) { client.readmes(latest.id) }
+                _state.update { it.copy(readmes = readmes) }
+            } catch (e: IOException) {
+                if (e is ApiException && e.statusCode == HttpURLConnection.HTTP_UNAUTHORIZED) {
+                    handleError(e)
+                } else {
+                    _state.update { it.copy(readmeError = describe(e)) }
+                }
+            } finally {
+                if (isActive) _state.update { it.copy(loading = false) }
+            }
+        }
     }
 
     /** Polls the shown run until it finishes; the run screen calls this while it is resumed. */
@@ -223,7 +251,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun back() {
         val state = _state.value
         when (state.screen) {
-            Screen.BROWSE, Screen.RUN -> _state.update { it.copy(screen = Screen.FOLDERS) }
+            Screen.BROWSE, Screen.RUN, Screen.README -> _state.update {
+                it.copy(screen = Screen.FOLDERS)
+            }
             Screen.CONNECTION -> if (state.configured) {
                 _state.update { it.copy(screen = Screen.FOLDERS, connectionError = null) }
             }
@@ -233,7 +263,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun showRun(run: RunInfo) {
         stopPolling()
-        _state.update { it.copy(screen = Screen.RUN, run = run, pollError = null) }
+        _state.update {
+            it.copy(
+                screen = Screen.RUN,
+                run = run,
+                readmes = emptyList(),
+                readmeError = null,
+                pollError = null,
+            )
+        }
     }
 
     private fun launchLoad(block: suspend (ApiClient) -> Unit) {

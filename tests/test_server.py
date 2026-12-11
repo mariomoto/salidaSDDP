@@ -32,7 +32,10 @@ def api(tmp_path, monkeypatch):
     )
     thread.start()
     yield SimpleNamespace(
-        url=f"http://127.0.0.1:{httpd.server_address[1]}", batch=batch, routers=routers
+        url=f"http://127.0.0.1:{httpd.server_address[1]}",
+        batch=batch,
+        manager=manager,
+        routers=routers,
     )
     httpd.shutdown()
     httpd.server_close()
@@ -70,7 +73,11 @@ def wait_for_run(api, run_id):
 
 @pytest.mark.parametrize("token", [None, "wrong-token"])
 def test_requests_without_the_server_token_are_rejected(api, tmp_path, token):
-    for path, body in [("/api/history", None), ("/api/runs", {"folder": str(tmp_path)})]:
+    for path, body in [
+        ("/api/history", None),
+        ("/api/runs", {"folder": str(tmp_path)}),
+        ("/api/runs/current/readme", None),
+    ]:
         status, response = call(api, path, token=token, body=body)
         assert status == 401
         assert "token" in response["error"]
@@ -102,6 +109,93 @@ def test_run_streams_output_to_app_and_log_and_reuses_history_entry(api, tmp_pat
     with open(run["log_path"], encoding="utf-8") as f:
         assert f.read() == "first line\nsecond line\n"
     assert utils.load_history() == [folder.as_posix()]
+
+
+def test_readme_endpoint_returns_the_run_folder_readme(api, tmp_path):
+    folder = tmp_path / "jobs"
+    folder.mkdir()
+    contents = "salidaSDDP results\n\nEnergyOutputs.csv\n"
+    (folder / "README.txt").write_bytes(contents.encode("utf-8"))
+    run = server.Run(str(folder), False)
+    run.finish(None)
+    api.manager.current = run
+
+    status, body = call(api, f"/api/runs/{run.id}/readme")
+
+    assert status == 200
+    assert body == {
+        "filename": "README.txt",
+        "readmes": [{"folder": str(folder), "contents": contents}],
+    }
+
+
+def test_readme_endpoint_returns_reports_for_each_batch_folder(api, tmp_path):
+    parent = tmp_path / "batch"
+    parent.mkdir()
+    folders = [parent / "first", parent / "second"]
+    for folder in folders:
+        folder.mkdir()
+        (folder / "psrio_commands.csv").write_text("command\n", encoding="utf-8")
+        (folder / "README.txt").write_text(folder.name, encoding="utf-8")
+    (parent / "folders.csv").write_text(
+        "Folder,Cloud,IO\nfirst,0,1\nsecond,0,1\n", encoding="utf-8"
+    )
+    run = server.Run(str(parent), True)
+    run.finish(None)
+    api.manager.current = run
+
+    status, body = call(api, f"/api/runs/{run.id}/readme")
+
+    assert status == 200
+    assert body["readmes"] == [
+        {"folder": str(folder), "contents": folder.name} for folder in folders
+    ]
+
+
+def test_readme_endpoint_limits_combined_batch_report_size(api, tmp_path, monkeypatch):
+    parent = tmp_path / "batch"
+    parent.mkdir()
+    folders = [parent / "first", parent / "second"]
+    for folder in folders:
+        folder.mkdir()
+        (folder / "psrio_commands.csv").write_text("command\n", encoding="utf-8")
+        (folder / "README.txt").write_text("1234", encoding="utf-8")
+    (parent / "folders.csv").write_text(
+        "Folder,Cloud,IO\nfirst,0,1\nsecond,0,1\n", encoding="utf-8"
+    )
+    run = server.Run(str(parent), True)
+    run.finish(None)
+    api.manager.current = run
+    monkeypatch.setattr(server, "MAX_READMES_TOTAL_BYTES", 5)
+
+    status, body = call(api, f"/api/runs/{run.id}/readme")
+
+    assert status == 413
+    assert "Combined README.txt reports exceed" in body["error"]
+
+
+@pytest.mark.parametrize(
+    "filename,expected_status,expected_error",
+    [
+        ("missing", 404, "README.txt has not been generated"),
+        ("large", 413, "exceeds the 2 MiB limit"),
+    ],
+)
+def test_readme_endpoint_reports_missing_or_oversized_files(
+    api, tmp_path, filename, expected_status, expected_error
+):
+    folder = tmp_path / filename
+    folder.mkdir()
+    if filename == "large":
+        (folder / "README.txt").write_bytes(b"x" * (server.MAX_README_BYTES + 1))
+    run = server.Run(str(folder), False)
+    run.finish(None)
+    api.manager.current = run
+
+    status, body = call(api, f"/api/runs/{run.id}/readme")
+
+    assert status == expected_status
+    assert expected_error in body["error"]
 
 
 def test_second_run_is_rejected_while_one_is_running(api, tmp_path):

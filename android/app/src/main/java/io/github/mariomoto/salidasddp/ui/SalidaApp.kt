@@ -38,6 +38,7 @@ fun SalidaApp(viewModel: AppViewModel = viewModel()) {
     }
     BackHandler(
         enabled = state.screen == Screen.BROWSE || state.screen == Screen.RUN ||
+            state.screen == Screen.README ||
             (state.screen == Screen.CONNECTION && state.configured),
         onBack = viewModel::back,
     )
@@ -46,6 +47,7 @@ fun SalidaApp(viewModel: AppViewModel = viewModel()) {
         Screen.FOLDERS -> FoldersScreen(state, viewModel, snackbarHostState)
         Screen.BROWSE -> BrowseScreen(state, viewModel, snackbarHostState)
         Screen.RUN -> RunScreen(state, viewModel, snackbarHostState)
+        Screen.README -> ReadmeScreen(state, viewModel)
     }
 }
 

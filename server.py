@@ -20,6 +20,7 @@ from main import run_batch
 from utils import (
     add_to_history,
     convert_to_short_path,
+    get_output_folders,
     load_history,
     my_print,
     open_log_file,
@@ -31,6 +32,8 @@ DEFAULT_PORT = 8765
 TOKEN_FILE = os.path.expanduser("~/.salidasddp_server_token")
 MAX_LOG_LINES = 10_000
 MAX_BODY_BYTES = 64 * 1024
+MAX_README_BYTES = 2 * 1024 * 1024
+MAX_READMES_TOTAL_BYTES = 8 * 1024 * 1024
 COMMAND_FILES = ("folders.csv", "psrcloud_commands.csv", "psrio_commands.csv")
 HIDDEN_ATTRIBUTES = stat.FILE_ATTRIBUTE_HIDDEN | stat.FILE_ATTRIBUTE_SYSTEM
 
@@ -216,6 +219,52 @@ def validate_folder(path: str) -> str:
     return path
 
 
+def read_readme(folder: str) -> str:
+    path = os.path.join(folder, "README.txt")
+    if os.path.islink(path):
+        raise ApiError(HTTPStatus.FORBIDDEN, "README.txt must not be a symbolic link.")
+    try:
+        with open(path, "rb") as f:
+            data = f.read(MAX_README_BYTES + 1)
+    except FileNotFoundError:
+        raise ApiError(HTTPStatus.NOT_FOUND, f"README.txt not found in '{folder}'.")
+    except PermissionError:
+        raise ApiError(HTTPStatus.FORBIDDEN, f"Access denied: {path}")
+    if len(data) > MAX_README_BYTES:
+        raise ApiError(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, "README.txt exceeds the 2 MiB limit.")
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError as e:
+        raise ApiError(HTTPStatus.INTERNAL_SERVER_ERROR, "README.txt is not valid UTF-8.") from e
+
+
+def read_run_readmes(run: Run) -> list[dict[str, str]]:
+    try:
+        folders = get_output_folders(run.folder, run.include_subfolders)
+    except (OSError, ValueError) as e:
+        raise ApiError(HTTPStatus.NOT_FOUND, f"Could not locate run folders: {e}") from e
+
+    readmes = []
+    total_bytes = 0
+    for folder in folders:
+        try:
+            contents = read_readme(folder.path)
+        except ApiError as e:
+            if e.status == HTTPStatus.NOT_FOUND:
+                continue
+            raise
+        total_bytes += len(contents.encode("utf-8"))
+        if total_bytes > MAX_READMES_TOTAL_BYTES:
+            raise ApiError(
+                HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+                "Combined README.txt reports exceed the 8 MiB limit.",
+            )
+        readmes.append({"folder": folder.path, "contents": contents})
+    if not readmes:
+        raise ApiError(HTTPStatus.NOT_FOUND, "README.txt has not been generated for this run.")
+    return readmes
+
+
 def list_folder(path: str) -> dict[str, Any]:
     """Visible subfolders of `path`, or the drives when `path` is empty."""
     if not path:
@@ -293,9 +342,17 @@ class ApiHandler(BaseHTTPRequestHandler):
             if path == "/api/browse":
                 return HTTPStatus.OK, list_folder(query.get("path", [""])[0])
             if path.startswith("/api/runs/"):
-                run = runs.get(path.removeprefix("/api/runs/"))
+                run_path = path.removeprefix("/api/runs/")
+                wants_readme = run_path.endswith("/readme")
+                run_id = run_path.removesuffix("/readme") if wants_readme else run_path
+                run = runs.get(run_id)
                 if run is None:
                     raise ApiError(HTTPStatus.NOT_FOUND, "Run not found.")
+                if wants_readme:
+                    return HTTPStatus.OK, {
+                        "filename": "README.txt",
+                        "readmes": read_run_readmes(run),
+                    }
                 return HTTPStatus.OK, {"run": run.to_dict(self._since(query))}
         elif self.command == "POST" and path == "/api/runs":
             body = self._parse_json(data)

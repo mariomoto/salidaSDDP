@@ -26,6 +26,8 @@ data class FolderListing(
     val commandFiles: List<String>,
 )
 
+data class ReadmeDocument(val folder: String, val contents: String)
+
 enum class RunStatus { RUNNING, SUCCEEDED, FAILED }
 
 /** A run on the PC; [lines] start at the requested log index and [next] is the index to poll from. */
@@ -120,6 +122,16 @@ class ApiClient(serverUrl: String, private val token: String) {
 
     fun run(id: String, since: Int): RunInfo = parse {
         parseRun(send("GET", "/api/runs/${encode(id)}?since=$since").success().getJSONObject("run"))
+    }
+
+    fun readmes(id: String): List<ReadmeDocument> = parse {
+        val entries = send("GET", "/api/runs/${encode(id)}/readme")
+            .success()
+            .getJSONArray("readmes")
+        List(entries.length()) { index ->
+            val entry = entries.getJSONObject(index)
+            ReadmeDocument(entry.getString("folder"), entry.getString("contents"))
+        }
     }
 
     private class Response(val code: Int, val json: JSONObject) {
