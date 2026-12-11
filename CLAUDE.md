@@ -42,7 +42,7 @@ android/                 — Android companion app (Kotlin, Jetpack Compose); re
 
 | File | Format |
 | --- | --- |
-| `psrcloud_commands.csv` | `command, version, optimized, memory_per_process_ratio, number_of_processes, psr_study_path, parent_id, id, output_files, extensions` (`memory_per_process_ratio`: `2:1` or `4:1`; `number_of_processes`: `64`, `128`, `192`, or `256`; `extensions`: `;`-separated subset of `dat`, `hdr`, `bin`, or empty) |
+| `psrcloud_commands.csv` | `command, version, optimized, memory_per_process_ratio, number_of_processes, psr_study_path, parent_id, id, output_files, extensions` (`memory_per_process_ratio`: `2:1` or `4:1`; `number_of_processes`: `64`, `128`, `192`, or `256`, default `128` when empty or invalid; `extensions`: `;`-separated subset of `dat`, `hdr`, `bin`, or empty) |
 | `psrio_commands.csv` | `command, psr_study_path, levels, spawn, file, agents` (`command`: `parquet`, `csv`, or `;`-separated combination such as `csv;parquet`; other values skip the row) |
 
 ### Levels Grammar (temporal aggregation tokens)

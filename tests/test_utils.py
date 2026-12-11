@@ -46,9 +46,28 @@ def test_command_readers_preserve_accented_paths(tmp_path, encoding, kind):
             commands = PSRCloudCommandsList(str(tmp_path))
             assert commands[0].original_path == study_path
             assert commands[0].pathname == study_path
+            assert commands[0].number_of_processes == 128
         else:
             PSRIOCasesList(str(tmp_path))
             assert case.call_args.args[1:3] == (study_path, study_path)
+
+
+def test_invalid_process_count_defaults_to_128(tmp_path):
+    from PSRTools.PSRCloudCase import PSRCloudCommandsList
+
+    study_path = str(tmp_path / "2029")
+    (tmp_path / "psrcloud_commands.csv").write_text(
+        f"header\nDownload,18.0.11,TRUE,,100,{study_path},,1,dmcmgb,\n", encoding="utf-8"
+    )
+
+    with (
+        patch("PSRTools.PSRCloudCase.convert_to_short_path", side_effect=lambda path: path),
+        patch("PSRTools.PSRCloudCase.my_print") as log,
+    ):
+        commands = PSRCloudCommandsList(str(tmp_path))
+
+    assert commands[0].number_of_processes == 128
+    log.assert_any_call("Invalid process count; using 128")
 
 
 def test_short_path_conversion_failure_is_not_a_relative_path(tmp_path):

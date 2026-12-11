@@ -75,8 +75,8 @@ class PSRCloudCommandsList(List[PSRCloudCommand]):
                 memory_per_process_ratio = str(memory_per_process_ratio) + ":1"
                 if number_of_processes not in ALLOWED_NUMBER_OF_PROCESSES:
                     if number_of_processes:
-                        my_print("Invalid process count; using 64")
-                    number_of_processes = "64"
+                        my_print("Invalid process count; using 128")
+                    number_of_processes = "128"
                 if not os.path.isabs(psr_study_path):
                     raise ValueError(
                         f"pathname must be an absolute path, got: {psr_study_path!r}"
