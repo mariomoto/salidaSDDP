@@ -1,4 +1,4 @@
-# CLAUDE.md — salidaSDDP
+# Copilot instructions — salidaSDDP
 
 ## Overview
 
