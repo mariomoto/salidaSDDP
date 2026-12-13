@@ -1,3 +1,6 @@
+import os
+
+import pytest
 from unittest.mock import MagicMock, patch
 
 from PSRTools.PSRCloudCase import PSRCloudCase, PSRCloudCommand
@@ -71,3 +74,57 @@ def test_casename_uses_last_three_folder_names():
     )
 
     assert command.casename == "Policy_study_2032"
+
+
+def run_command_from_file(tmp_path, content: bytes):
+    from PSRTools.PSRCloudCase import PSRCloudCommandsList
+
+    (tmp_path / "psrcloud_commands.csv").write_bytes(content)
+    with patch("PSRTools.PSRCloudCase.convert_to_short_path", side_effect=lambda path: path):
+        command = PSRCloudCommandsList(str(tmp_path))[1]
+    os.makedirs(command.pathname)
+    client = MagicMock()
+    client.run_case.return_value = 987654
+    client.get_status.return_value = ("ExecutionStatus.SUCCESS", "Done")
+
+    with (
+        patch("PSRTools.PSRCloudCase.psr.cloud.status.FINISHED_STATUS", ["ExecutionStatus.SUCCESS"]),
+        patch("PSRTools.PSRCloudCase.my_print"),
+    ):
+        PSRCloudCase(client, command).run_study()
+    return command
+
+
+@pytest.mark.parametrize(
+    "encoding, bom, newline",
+    [("utf-8", b"\xef\xbb\xbf", "\r\n"), ("latin-1", b"", "\n")],
+)
+def test_run_saves_case_id_only_in_its_row(tmp_path, encoding, bom, newline):
+    first = str(tmp_path / "Planificaci\u00f3n" / "2029")
+    second = str(tmp_path / "Planificaci\u00f3n" / "2030")
+    rows = [
+        "command,version,optimized,memory,processes,path,parent,id,files,extensions",
+        f"Download,18.0.11,TRUE,,,{first},,111,cmgbus,",
+        f"Run, 18.0.11 ,FALSE,4,256,{second},42, ,gerter;cmgbus,dat",
+    ]
+    content = bom + (newline.join(rows) + newline).encode(encoding)
+
+    command = run_command_from_file(tmp_path, content)
+
+    rows[2] = f"Run, 18.0.11 ,FALSE,4,256,{second},42,987654,gerter;cmgbus,dat"
+    expected = bom + (newline.join(rows) + newline).encode(encoding)
+    assert command.id == 987654
+    assert (tmp_path / "psrcloud_commands.csv").read_bytes() == expected
+    assert not (tmp_path / "psrcloud_commands.csv.tmp").exists()
+
+
+def test_run_continues_when_case_id_cannot_be_saved(tmp_path):
+    study = str(tmp_path / "2030")
+    content = f"header\nDownload,18.0.11,TRUE,,,{tmp_path / '2029'},,,cmgbus,\nRun,18.0.11,TRUE,,,{study},,,cmgbus,\n"
+
+    with patch("PSRTools.PSRCloudCase.os.replace", side_effect=PermissionError("file in use")):
+        command = run_command_from_file(tmp_path, content.encode())
+
+    assert command.id == 987654
+    assert (tmp_path / "psrcloud_commands.csv").read_text() == content
+    assert not (tmp_path / "psrcloud_commands.csv.tmp").exists()

@@ -1,5 +1,6 @@
 from pathlib import Path
 from typing import List
+import threading
 import time
 import os
 import psr.cloud
@@ -10,6 +11,44 @@ from PSRTools.Parameters import (
     ALLOWED_MEMORY_PER_PROCESS_RATIOS,
     ALLOWED_NUMBER_OF_PROCESSES,
 )
+
+COMMANDS_FILENAME = "psrcloud_commands.csv"
+ID_COLUMN = 7
+PATH_COLUMN = 5
+# Serializes rewrites of command files by concurrently running cases.
+COMMANDS_FILE_LOCK = threading.Lock()
+
+
+def write_case_id(commands_file: str, line_number: int, original_path: str, case_id: int) -> None:
+    """Store case_id in the id column of a psrcloud_commands.csv row, keeping all other bytes."""
+    with COMMANDS_FILE_LOCK:
+        with open(commands_file, "rb") as f:
+            data = f.read()
+        try:
+            text = data.decode("utf-8-sig")
+            encoding = "utf-8-sig" if data.startswith(b"\xef\xbb\xbf") else "utf-8"
+        except UnicodeDecodeError:
+            text = data.decode("latin-1")
+            encoding = "latin-1"
+        lines = text.split("\n")
+        if line_number >= len(lines):
+            raise ValueError(f"row {line_number + 1} no longer exists")
+        line = lines[line_number]
+        body = line.removesuffix("\r")
+        fields = body.split(",")
+        if len(fields) <= ID_COLUMN or fields[PATH_COLUMN].strip() != original_path:
+            raise ValueError(f"row {line_number + 1} no longer matches '{original_path}'")
+        fields[ID_COLUMN] = str(case_id)
+        lines[line_number] = ",".join(fields) + line[len(body):]
+        temp_file = f"{commands_file}.tmp"
+        try:
+            with open(temp_file, "w", encoding=encoding, newline="") as f:
+                f.write("\n".join(lines))
+            os.replace(temp_file, commands_file)
+        except OSError:
+            if os.path.exists(temp_file):
+                os.remove(temp_file)
+            raise
 
 
 class PSRCloudCommand:
@@ -27,6 +66,8 @@ class PSRCloudCommand:
         id: int,
         output_files: str,
         extensions: str,
+        commands_file: str | None = None,
+        line_number: int | None = None,
     ):
         self.command = command
         path = Path(original_path)
@@ -42,14 +83,19 @@ class PSRCloudCommand:
         self.output_files = output_files
         self.extensions = extensions
         self.version = version
+        self.commands_file = commands_file
+        self.line_number = line_number
 
 
 class PSRCloudCommandsList(List[PSRCloudCommand]):
     def __init__(self, output_folder: str):
         super().__init__()
-        with read_command_file(os.path.join(output_folder, "psrcloud_commands.csv")) as f:
+        commands_file = os.path.join(output_folder, COMMANDS_FILENAME)
+        with read_command_file(commands_file) as f:
             _ = next(f)
+            line_number = 0
             while line := f.readline():
+                line_number += 1
                 line = [item.strip() for item in line.split(",")]
                 (
                     command,
@@ -96,6 +142,8 @@ class PSRCloudCommandsList(List[PSRCloudCommand]):
                         id,
                         output_files,
                         extensions,
+                        commands_file,
+                        line_number,
                     )
                 )
 
@@ -180,6 +228,15 @@ class PSRCloudCase:
             my_print(f"{label}: requested files not available on PSR Cloud: {', '.join(missing)}")
         return True
 
+    def save_case_id(self):
+        command = self.psrcloud_command
+        if command.commands_file is None or command.line_number is None:
+            return
+        try:
+            write_case_id(command.commands_file, command.line_number, command.original_path, command.id)
+        except (OSError, ValueError) as e:
+            my_print(f"{command.casename}({command.id}): could not save case id to {COMMANDS_FILENAME}: {e}")
+
     def try_run_study(self):
         self.case = psr.cloud.Case(
             name=self.psrcloud_command.casename,
@@ -200,6 +257,7 @@ class PSRCloudCase:
             assert isinstance(self.case, psr.cloud.Case)
             case_id = self.client.run_case(self.case)
             self.psrcloud_command.id = case_id
+            self.save_case_id()
             status, status_msg = self.client.get_status(self.psrcloud_command.id)
 
             poll_interval = 1800
