@@ -12,6 +12,7 @@ An Android companion app (`android/`) drives the same runs remotely through `ser
 main.py                  — Entry point: folder picker → cloud runs → PSRIO post-processing
 utils.py                 — UI helpers (tkinter folder chooser with MRU history), logging, Win32 short-path conversion
 server.py                — HTTP API for the Android app: MRU history, PC folder browser, one background run with a live log
+psrcloud_list_cases.py   — Standalone CLI: lists SDDP cases finished successfully on PSR Cloud in the last N days to CSV
 build.py                 — PyInstaller one-file build script
 
 PSRTools/
@@ -171,6 +172,20 @@ app opens the active run. Runs write the usual `salidasSDDP<timestamp>.log` in
 the selected folder and update the MRU history. The latest run's last 10,000
 log lines are kept in memory. Runs cannot be cancelled from the app.
 
+### List recent PSR Cloud cases
+
+```powershell
+python psrcloud_list_cases.py [-d DAYS] [-o OUTPUT] [-w | -wo]
+```
+
+Writes `case_id,case_name,execution_date` (header included, newest first) for SDDP
+cases with status `SUCCESS` whose execution date falls within the last `DAYS` × 24
+hours (default `1`; `-d 2` = last 48 hours). `-w` also includes cases with status
+`WARNING` (finished with warnings); `-wo` lists only those. The two options are
+mutually exclusive. `execution_date` is the PSR Cloud start
+time (`YYYY-MM-DD HH:MM`). Default output: `psrcloud_cases.csv` in the current
+directory. Uses `psr.cloud` (`psr.factory` has no PSR Cloud API).
+
 ### Build standalone executable
 
 ```powershell
@@ -208,7 +223,7 @@ alone do not trigger an APK update.
 - **PSR Factory access**: Folder workers share a lock around SDK calls and native object reads; cloud work and non-SDK post-processing can still run concurrently.
 - **Hardcoded passkey path**: `C:\PSR\passkey.txt`.
 - **Command CSV encoding**: UTF-8 (with or without BOM), falling back silently to Latin-1.
-- **No CLI arguments**: All configuration is via the CSV files in the selected folder (`server.py` only takes `--host`/`--port`).
+- **No CLI arguments**: All configuration is via the CSV files in the selected folder (`server.py` only takes `--host`/`--port`; `psrcloud_list_cases.py` takes `-d`/`-o`/`-w`/`-wo`).
 - **Remote API security**: `server.py` serves plain HTTP authenticated with a bearer token; expose it only on trusted networks or a VPN.
 - **Remote run output**: `server.py` permanently routes `sys.stdout`/`sys.stderr` so output from any thread (including `psr.cloud` log handlers) reaches the active run's log; HTTP request logs go to the console only.
 - **Short-path conversion**: Converts only the parent directory to 8.3 format; final folder name is preserved verbatim. Relative paths and failed conversions raise an error instead of redirecting downloads to the working directory.
