@@ -78,7 +78,7 @@ def test_batch_reports_job_errors_after_other_folders_finish(error):
 
     assert run_folder.call_count == 2
     assert completed == [r"C:\jobs\second"]
-    message_box.assert_called_once_with(0, rf"C:\jobs\first: {error}", "Error", 0x10)
+    message_box.assert_called_once_with(0, rf"C:\jobs\first: {error}", "Error", main.ERROR_MESSAGE_BOX_STYLE)
 
 
 def test_batch_runs_all_folders_concurrently():

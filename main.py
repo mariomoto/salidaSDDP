@@ -28,6 +28,10 @@ def _quiet_handle_error(self, record):  # type: ignore[no-untyped-def]
 
 logging.Handler.handleError = _quiet_handle_error  # type: ignore[assignment]
 
+# MB_ICONERROR | MB_SETFOREGROUND | MB_TOPMOST: without an owner window the
+# dialog otherwise opens behind other windows and the run appears frozen.
+ERROR_MESSAGE_BOX_STYLE = 0x10 | 0x10000 | 0x40000
+
 
 def run(client: psr.cloud.Client, psrcloud_command: sc.PSRCloudCommand):
     study_case = sc.PSRCloudCase(client, psrcloud_command)
@@ -147,7 +151,7 @@ def main() -> int:
         run_batch(output_folder, include_subfolders)
     except (ValueError, OSError) as e:
         my_print(f"Error: {e}")
-        ctypes.windll.user32.MessageBoxW(0, str(e), "Error", 0x10)
+        ctypes.windll.user32.MessageBoxW(0, str(e), "Error", ERROR_MESSAGE_BOX_STYLE)
         return 1
     return 0
 

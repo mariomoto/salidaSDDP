@@ -50,6 +50,8 @@ def choose_directory_with_history() -> tuple[str | None, bool]:
     root = tk.Tk()
     root.title("Choose Folder")
     root.resizable(False, False)
+    root.attributes("-topmost", True)
+    root.after_idle(root.focus_force)
     run_subfolders = tk.BooleanVar(master=root, value=False)
 
     tk.Label(root, text="Recent folders:", font=("Helvetica", 11, "bold")).pack(
