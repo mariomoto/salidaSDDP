@@ -280,8 +280,21 @@ def test_batch_requires_only_enabled_phase_files(tmp_path, capsys):
 @pytest.mark.parametrize("text", [
     "", "Wrong,Cloud,IO\n", "Folder,Cloud,IO\njob,2,1\n",
     "Folder,Cloud,IO\njob,1\n", "Folder,Cloud,IO\n,1,1\n",
+    "Folder,Cloud,IO\njob,1,1,3\n", "Folder,Cloud,IO,n_years\njob,1,1\n",
+    *(f"Folder,Cloud,IO,n_years\njob,1,1,{value}\n" for value in ("0", "21", "-1", "2.5", "abc")),
 ])
 def test_batch_rejects_invalid_csv_header_or_flags(tmp_path, text):
     (tmp_path / "folders.csv").write_text(text, encoding="utf-8")
     with pytest.raises(ValueError, match="Expected header|Invalid row"):
         get_output_folders(str(tmp_path), True)
+
+
+def test_batch_reads_n_years_with_blank_as_default(tmp_path):
+    for name in ("one", "blank", "max"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "psrio_commands.csv").touch()
+    (tmp_path / "folders.csv").write_text(
+        "Folder,Cloud,IO,n_years\none,0,1,1\nblank,0,1, \nmax,0,1,20\n", encoding="utf-8"
+    )
+
+    assert [job.n_years for job in get_output_folders(str(tmp_path), True)] == [1, 7, 20]

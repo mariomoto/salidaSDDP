@@ -13,7 +13,7 @@ import threading
 from contextlib import contextmanager
 from typing import Iterator, List
 
-from utils import my_print, convert_to_short_path
+from utils import DEFAULT_N_YEARS, my_print, convert_to_short_path
 from PSRTools.PSRCloudCase import (
     COMMANDS_FILE_LOCK,
     COMMANDS_FILENAME,
@@ -24,7 +24,7 @@ from PSRTools.PSRCloudCase import (
     write_commands_text,
 )
 
-CLONE_COUNT = 6
+CLONE_COUNT = DEFAULT_N_YEARS - 1
 SDDP_DAT = "sddp.dat"
 EXPANDABLE_COMMANDS = ("Run", "RunDownload")
 INITIAL_YEAR = re.compile(rb"^(ANO INICIAL[ \t]+)(\d+)", re.MULTILINE)
@@ -134,12 +134,14 @@ def read_seed(seed_path: str) -> tuple[int, bytes]:
     return seed_year, seed_data
 
 
-def clone_years(seed_year: int) -> range:
-    return range(seed_year + 1, seed_year + CLONE_COUNT + 1)
+def clone_years(seed_year: int, clone_count: int = CLONE_COUNT) -> range:
+    return range(seed_year + 1, seed_year + clone_count + 1)
 
 
-def expand_single_case(output_folder: str) -> SeedDeck | None:
-    """Append CLONE_COUNT yearly clone rows when the command file has exactly one Run/RunDownload row."""
+def expand_single_case(output_folder: str, clone_count: int = CLONE_COUNT) -> SeedDeck | None:
+    """Append clone_count yearly clone rows when the command file has exactly one Run/RunDownload row."""
+    if clone_count < 1:
+        return None
     commands_file = os.path.join(output_folder, COMMANDS_FILENAME)
     with COMMANDS_FILE_LOCK:
         text, encoding = read_commands_text(commands_file)
@@ -156,7 +158,7 @@ def expand_single_case(output_folder: str) -> SeedDeck | None:
         clone_paths = {}
         newline = "\r\n" if "\r\n" in text else "\n"
         new_text = text if text.endswith("\n") else text + newline
-        for year in clone_years(seed_year):
+        for year in clone_years(seed_year, clone_count):
             clone_path = seed_path[:-4] + str(year)
             clone_paths[year] = clone_path
             clone_fields = list(fields)
@@ -165,7 +167,7 @@ def expand_single_case(output_folder: str) -> SeedDeck | None:
             new_text += ",".join(clone_fields) + newline
         deck = SeedDeck(seed_path, seed_year, seed_data, clone_paths)
         write_commands_text(commands_file, new_text, encoding)
-    my_print(f"{COMMANDS_FILENAME}: added {CLONE_COUNT} clones of {seed_path} for years {', '.join(map(str, clone_paths))}")
+    my_print(f"{COMMANDS_FILENAME}: added {clone_count} clones of {seed_path} for years {', '.join(map(str, clone_paths))}")
     return deck
 
 
@@ -176,8 +178,10 @@ def requested_files(fields: List[str]) -> List[str]:
     return list(dict.fromkeys(spawned + [file]))
 
 
-def expand_psrio_rows(output_folder: str) -> bool:
-    """Append CLONE_COUNT yearly copies of every row when psrio_commands.csv has a single pathname."""
+def expand_psrio_rows(output_folder: str, clone_count: int = CLONE_COUNT) -> bool:
+    """Append clone_count yearly copies of every row when psrio_commands.csv has a single pathname."""
+    if clone_count < 1:
+        return False
     commands_file = os.path.join(output_folder, PSRIO_COMMANDS_FILENAME)
     with COMMANDS_FILE_LOCK:
         text, encoding = read_commands_text(commands_file)
@@ -195,7 +199,7 @@ def expand_psrio_rows(output_folder: str) -> bool:
         seed_path = rows[0][PSRIO_PATH_COLUMN].strip().rstrip("\\/")
         seed_year, _ = read_seed(seed_path)
 
-        clone_paths = {year: seed_path[:-4] + str(year) for year in clone_years(seed_year)}
+        clone_paths = {year: seed_path[:-4] + str(year) for year in clone_years(seed_year, clone_count)}
         problems = []
         for clone_path in clone_paths.values():
             if not os.path.isdir(clone_path):

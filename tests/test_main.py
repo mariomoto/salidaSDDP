@@ -30,7 +30,7 @@ def test_main_runs_selected_jobs_with_one_log(tmp_path, include_subfolders):
         r"csv,C:\models\seed\2029,X,,cmgbus," "\n", encoding="utf-8"
     )
     (tmp_path / "folders.csv").write_text(
-        "Folder,Cloud,IO\nfirst,1,0\nsecond,0,1\n", encoding="utf-8"
+        "Folder,Cloud,IO,n_years\nfirst,1,0,3\nsecond,0,1,\n", encoding="utf-8"
     )
 
     with (
@@ -46,8 +46,8 @@ def test_main_runs_selected_jobs_with_one_log(tmp_path, include_subfolders):
     expected = children if include_subfolders else [tmp_path]
     assert run_folder.call_count == len(expected)
     expected_calls = [
-        call(str(children[0]), run_cloud=True, run_io=False),
-        call(str(children[1]), run_cloud=False, run_io=True),
+        call(str(children[0]), run_cloud=True, run_io=False, n_years=3),
+        call(str(children[1]), run_cloud=False, run_io=True, n_years=7),
     ] if include_subfolders else [call(str(tmp_path))]
     run_folder.assert_has_calls(expected_calls, any_order=True)
     if include_subfolders:
@@ -117,7 +117,7 @@ def test_batch_runs_all_folders_concurrently():
         assert main.main() == 0
 
     run_folder.assert_has_calls([
-        call(folder, run_cloud=True, run_io=True) for folder in folders
+        call(folder, run_cloud=True, run_io=True, n_years=7) for folder in folders
     ], any_order=True)
 
 
@@ -137,10 +137,27 @@ def test_run_folder_processes_each_jobs_own_commands():
             main.run_folder(folder)
 
     assert cloud_commands.call_args_list == [call(folder) for folder in folders]
-    assert psrio_cases.call_args_list == [call(folder) for folder in folders]
+    assert psrio_cases.call_args_list == [call(folder, 6) for folder in folders]
     for case in cases:
         case.run_psrio_commands.assert_called_once_with()
     cloud_client.assert_not_called()
+
+
+def test_run_folder_uses_n_years_for_every_clone_expansion():
+    case = MagicMock()
+    case.get_cases.return_value = []
+    with (
+        patch("main.convert_to_short_path", side_effect=lambda path: path),
+        patch("main.sc.PSRCloudCommandsList", return_value=[]),
+        patch("main.sio.PSRIOCasesList", return_value=case) as psrio_cases,
+        patch("main.expand_single_case", return_value=None) as expand_cloud,
+        patch("main.expand_psrio_rows", return_value=False) as expand_io,
+    ):
+        main.run_folder(r"C:\job", n_years=3)
+
+    expand_cloud.assert_called_once_with(r"C:\job", 2)
+    expand_io.assert_called_once_with(r"C:\job", 2)
+    psrio_cases.assert_called_once_with(r"C:\job", 2)
 
 
 def test_parallel_folders_wait_for_their_own_cloud_commands_before_io():
@@ -182,12 +199,12 @@ def test_parallel_folders_wait_for_their_own_cloud_commands_before_io():
 
             commands[folders[0]][1].release.set()
             jobs[0].result(timeout=10)
-            psrio_cases.assert_called_once_with(folders[0])
+            psrio_cases.assert_called_once_with(folders[0], 6)
             assert not jobs[1].done()
 
             commands[folders[1]][1].release.set()
             jobs[1].result(timeout=10)
-            assert psrio_cases.call_args_list == [call(folder) for folder in folders]
+            assert psrio_cases.call_args_list == [call(folder, 6) for folder in folders]
         finally:
             for folder_commands in commands.values():
                 for command in folder_commands:
@@ -228,4 +245,4 @@ def test_cloud_only_batch_does_not_initialize_factory():
 
     open_file.assert_not_called()
     set_setting.assert_not_called()
-    run_folder.assert_called_once_with(r"C:\jobs\cloud", run_cloud=True, run_io=False)
+    run_folder.assert_called_once_with(r"C:\jobs\cloud", run_cloud=True, run_io=False, n_years=7)

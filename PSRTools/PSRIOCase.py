@@ -258,9 +258,11 @@ class PSRIOCase:
 
 
 class PSRIOCasesList:
-    def __init__(self, output_path: str):
+    def __init__(self, output_path: str, clone_count: int = CLONE_COUNT):
 
         self.output_path = output_path
+        # How many earlier years load_seed_study searches for a clone folder's seed study.
+        self.clone_count = clone_count
         # Short path -> loaded study, or the FactoryException raised while loading it.
         self.studies: dict[str, psr.factory.Study | psr.factory.api.FactoryException] = {}
         psrio_commands: defaultdict[str, list[str]] = defaultdict(list)
@@ -338,7 +340,7 @@ class PSRIOCasesList:
         except (OSError, ValueError) as e:
             raise ValueError(f"{abort}; cannot read ANO INICIAL: {e}") from e
         tried = []
-        for year in range(initial_year - 1, initial_year - CLONE_COUNT - 1, -1):
+        for year in range(initial_year - 1, initial_year - self.clone_count - 1, -1):
             seed_path = folder[:-4] + str(year)
             if not os.path.isdir(seed_path):
                 continue
@@ -349,8 +351,10 @@ class PSRIOCasesList:
                 continue
             my_print(f"PSRIOCasesList: '{original_path}' uses the study in '{seed_path}', InitialYear {initial_year}.")
             return study, initial_year
+        if not self.clone_count:
+            raise ValueError(f"{abort}; n_years is 1, so no earlier-year seed folder is searched.")
         raise ValueError(
-            f"{abort}; no seed folder for years {initial_year - CLONE_COUNT}-{initial_year - 1} loads"
+            f"{abort}; no seed folder for years {initial_year - self.clone_count}-{initial_year - 1} loads"
             + (f" (tried {', '.join(tried)})." if tried else " (none exist).")
         )
 

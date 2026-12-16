@@ -12,12 +12,27 @@ from typing import NamedTuple
 
 HISTORY_FILE = os.path.expanduser("~/.folder_chooser_history.json")
 MAX_HISTORY = 10
+# Yearly cases per folder, seed included; folders.csv's n_years overrides the default.
+DEFAULT_N_YEARS = 7
+MAX_N_YEARS = 20
+FOLDERS_HEADERS = (["Folder", "Cloud", "IO"], ["Folder", "Cloud", "IO", "n_years"])
 
 
 class FolderJob(NamedTuple):
     path: str
     run_cloud: bool = True
     run_io: bool = True
+    n_years: int = DEFAULT_N_YEARS
+
+
+def parse_n_years(value: str) -> int | None:
+    """n_years from folders.csv: blank means DEFAULT_N_YEARS; None if invalid."""
+    value = value.strip()
+    if not value:
+        return DEFAULT_N_YEARS
+    if not (value.isascii() and value.isdigit()) or not 1 <= int(value) <= MAX_N_YEARS:
+        return None
+    return int(value)
 
 
 def load_history():
@@ -139,22 +154,31 @@ def listed_folder_jobs(directory: str) -> list[FolderJob]:
     list_path = os.path.join(directory, "folders.csv")
     with read_command_file(list_path) as entries:
         reader = csv.reader(entries)
-        if [field.strip() for field in next(reader, [])] != ["Folder", "Cloud", "IO"]:
-            raise ValueError(f"Expected header 'Folder,Cloud,IO' in '{list_path}'.")
+        header = [field.strip() for field in next(reader, [])]
+        if header not in FOLDERS_HEADERS:
+            raise ValueError(
+                f"Expected header 'Folder,Cloud,IO' or 'Folder,Cloud,IO,n_years' in '{list_path}'."
+            )
         for row in reader:
             if not row or not any(field.strip() for field in row):
                 continue
             path = row[0].strip()
             if path.startswith("#"):
                 continue
+            n_years = parse_n_years(row[3]) if len(row) == 4 else DEFAULT_N_YEARS
             if (
-                len(row) != 3 or not path
+                len(row) != len(header) or not path
                 or row[1].strip() not in {"0", "1"}
                 or row[2].strip() not in {"0", "1"}
+                or n_years is None
             ):
                 raise ValueError(
                     f"Invalid row {reader.line_num} in '{list_path}': "
-                    "expected a folder and Cloud/IO flags of 0 or 1."
+                    "expected a folder, Cloud/IO flags of 0 or 1"
+                    + (
+                        f", and n_years blank or a whole number from 1 to {MAX_N_YEARS}."
+                        if len(header) == 4 else "."
+                    )
                 )
             run_cloud, run_io = row[1].strip() == "1", row[2].strip() == "1"
             if not run_cloud and not run_io:
@@ -166,7 +190,7 @@ def listed_folder_jobs(directory: str) -> list[FolderJob]:
                 my_print(f"Skipping duplicate folder: '{path}'.")
                 continue
             seen.add(key)
-            folders.append(FolderJob(path, run_cloud, run_io))
+            folders.append(FolderJob(path, run_cloud, run_io, n_years))
     if not folders:
         raise ValueError(f"No runnable folders listed in '{list_path}'.")
     return folders

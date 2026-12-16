@@ -11,6 +11,7 @@ from PSRTools.BatchPrep import prepare_batch_folders
 from PSRTools.Parameters import PSRCLOUD_COMMANDS_REQUIRING_CLIENT
 from PSRTools.SeedDeck import expand_psrio_rows, expand_single_case
 from utils import (
+    DEFAULT_N_YEARS,
     FolderJob,
     choose_directory_with_history,
     convert_to_short_path,
@@ -50,10 +51,13 @@ def run_then_download(client: psr.cloud.Client, psrcloud_command: sc.PSRCloudCom
     download(client, psrcloud_command)
 
 
-def run_folder(output_folder: str, run_cloud: bool = True, run_io: bool = True) -> None:
+def run_folder(
+    output_folder: str, run_cloud: bool = True, run_io: bool = True, n_years: int = DEFAULT_N_YEARS,
+) -> None:
     output_folder = convert_to_short_path(output_folder)
     my_print(f"Processing folder: {output_folder}")
-    seed_deck = expand_single_case(output_folder) if run_cloud else None
+    clone_count = n_years - 1
+    seed_deck = expand_single_case(output_folder, clone_count) if run_cloud else None
     psrcloud_commands_list = sc.PSRCloudCommandsList(output_folder) if run_cloud else []
     if seed_deck is not None:
         seed_deck.attach(psrcloud_commands_list)
@@ -105,8 +109,8 @@ def run_folder(output_folder: str, run_cloud: bool = True, run_io: bool = True) 
         seed_deck.finalize()
     if not run_io:
         return
-    expand_psrio_rows(output_folder)
-    psrio_cases_list = sio.PSRIOCasesList(output_folder)
+    expand_psrio_rows(output_folder, clone_count)
+    psrio_cases_list = sio.PSRIOCasesList(output_folder, clone_count)
 
     for psrio_case in psrio_cases_list.get_cases():
         for base_filename, psrio_command_list in psrio_case.psrio_commands.items():
@@ -131,7 +135,7 @@ def run_batch(output_folder: str, include_subfolders: bool) -> None:
             jobs = {
                 executor.submit(
                     run_folder, folder.path,
-                    run_cloud=folder.run_cloud, run_io=folder.run_io,
+                    run_cloud=folder.run_cloud, run_io=folder.run_io, n_years=folder.n_years,
                 ): folder.path
                 for folder in folders
             }

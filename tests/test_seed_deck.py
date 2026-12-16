@@ -51,6 +51,28 @@ def test_expand_appends_six_yearly_clones(tmp_path):
     assert (seed / "sddp.dat").read_bytes() == SDDP_DAT
 
 
+def test_expand_uses_requested_clone_count(tmp_path):
+    make_folder(tmp_path, ["Run,18.0.11,FALSE,,,{seed},,,cmgbus,"])
+
+    deck = expand_single_case(str(tmp_path), 2)
+
+    rows = (tmp_path / "psrcloud_commands.csv").read_bytes().decode().split("\r\n")[1:-1]
+    assert [row.split(",")[5][-4:] for row in rows] == ["2029", "2030", "2031"]
+    assert list(deck.clone_paths) == [2030, 2031]
+
+
+def test_expand_with_no_clones_leaves_files_untouched(tmp_path):
+    seed = make_psrio_folder(tmp_path)
+    (tmp_path / "psrcloud_commands.csv").write_text(
+        f"command,version,price,memory,processes,pathname,parent_id,id,output_files,extensions\nRun,18,FALSE,,,{seed},,,cmgbus,\n"
+    )
+    before = {name: (tmp_path / name).read_bytes() for name in ("psrcloud_commands.csv", "psrio_commands.csv")}
+
+    assert expand_single_case(str(tmp_path), 0) is None
+    assert expand_psrio_rows(str(tmp_path), 0) is False
+    assert {name: (tmp_path / name).read_bytes() for name in before} == before
+
+
 @pytest.mark.parametrize(
     "rows",
     [

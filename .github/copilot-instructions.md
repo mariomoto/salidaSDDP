@@ -22,7 +22,7 @@ PSRTools/
   PSRIOCase.py           — PSRIOCase (loads study, writes metadata CSVs, dispatches PSRIO commands), PSRIOCasesList (CSV parser)
   PSRIOCommand.py        — PSRIOCommand: reads .hdr/.bin binary data via psr.factory, applies agent filtering, resolution-aware temporal groupby, factor scaling, saves to parquet/csv
   Readme.py              — Writes README.txt describing each saved report: contents, units, sources, levels, and the name of every agent code
-  SeedDeck.py            — Expands a single-case study into yearly clones (ANO INICIAL +1…+6) in psrcloud_commands.csv and psrio_commands.csv
+  SeedDeck.py            — Expands a single-case study into yearly clones (ANO INICIAL +1…+n_years−1, default +6) in psrcloud_commands.csv and psrio_commands.csv
 
 UML/
   salidasSDDP.drawio     — Architecture diagram (draw.io)
@@ -38,9 +38,9 @@ android/                 — Android companion app (Kotlin, Jetpack Compose); re
 
 1. User selects an output folder containing `psrcloud_commands.csv` and `psrio_commands.csv`.
 2. **Cloud phase** — For each row in `psrcloud_commands.csv`, the tool runs/downloads cases on PSR Cloud (threaded). Commands: `Run`, `Download`, `RunDownload`. When PSR Cloud assigns a case id to a `Run` or `RunDownload` row, it is written to that row's `id` column; if the file cannot be updated (for example, it is open in Excel), the error is logged and the run continues. On `CloudError`, retries without price optimization before giving up. Downloads of unfinished cases are skipped and the status is logged. Before downloading, the case's PSR Cloud file list is checked: cases with no result files (for example, a stale case id) are skipped, and requested files missing on PSR Cloud are logged. If the list cannot be retrieved, the download proceeds.
-   **Yearly clones** — If `psrcloud_commands.csv` has exactly one data row and its command is `Run` or `RunDownload`, 6 clone rows are appended to the file before submitting. Each clone duplicates the row with an empty `id`, and the last four digits of `pathname` are replaced by the seed's `ANO INICIAL` + 1…6. The run aborts if `pathname` does not end in the `ANO INICIAL` value from the seed's `sddp.dat`. All 7 cases run concurrently, but uploads are serialized from the seed folder: for each clone, the seed's `sddp.dat` is temporarily rewritten with that clone's `ANO INICIAL` and restored after the upload. Once every case has finished uploading, sibling clone folders are created (or reused) with only their own `sddp.dat`, which is overwritten. Results are then downloaded into those folders. This also applies to each listed folder in batch mode.
-   **Yearly IO rows** — Right before the post-processing phase, if every data row in `psrio_commands.csv` has the same `pathname`, 6 copies of all rows are appended (grouped by year, 2030…2035 for a 2029 seed). Only `pathname` changes. The same `ANO INICIAL` check applies. Rows with invalid commands are copied too. Each clone folder must already exist and contain the `.hdr`/`.bin` of every row's `file` and spawned files, including rows with invalid commands; otherwise the folder's run aborts before any rows are written. This is independent of the cloud expansion and applies to each listed folder in batch mode.
-3. **Post-processing phase** — For each row in `psrio_commands.csv`, loads the SDDP study with `psr.factory`, reads binary output files, applies resolution-aware temporal aggregation (supports both hourly and block granularity), and writes results as Parquet or CSV. Rows whose `.hdr`/`.bin` files are missing are reported once and skipped. If a `pathname` folder fails to load as a study (for example, a yearly clone folder that has only `sddp.dat` and downloaded results), the study of the nearest sibling folder that loads, with the year replaced by the folder's `ANO INICIAL` − 1…6, is used for agent names, codes and the generator-bus mapping. `InitialYear` comes from the folder's own `sddp.dat`. If no such sibling loads, that folder's run aborts with an error.
+   **Yearly clones** — If `psrcloud_commands.csv` has exactly one data row and its command is `Run` or `RunDownload`, `n_years` − 1 clone rows are appended to the file before submitting (6 by default; `n_years` comes from `folders.csv` and is 7 when blank, missing, or in single-folder mode; `n_years = 1` adds no clones). Each clone duplicates the row with an empty `id`, and the last four digits of `pathname` are replaced by the seed's `ANO INICIAL` + 1…`n_years` − 1. The run aborts if `pathname` does not end in the `ANO INICIAL` value from the seed's `sddp.dat`. All `n_years` cases run concurrently, but uploads are serialized from the seed folder: for each clone, the seed's `sddp.dat` is temporarily rewritten with that clone's `ANO INICIAL` and restored after the upload. Once every case has finished uploading, sibling clone folders are created (or reused) with only their own `sddp.dat`, which is overwritten. Results are then downloaded into those folders. This also applies to each listed folder in batch mode.
+   **Yearly IO rows** — Right before the post-processing phase, if every data row in `psrio_commands.csv` has the same `pathname`, `n_years` − 1 copies of all rows are appended (grouped by year; 2030…2035 for a 2029 seed with the default). Only `pathname` changes. The same `ANO INICIAL` check applies. Rows with invalid commands are copied too. Each clone folder must already exist and contain the `.hdr`/`.bin` of every row's `file` and spawned files, including rows with invalid commands; otherwise the folder's run aborts before any rows are written. This is independent of the cloud expansion and applies to each listed folder in batch mode.
+3. **Post-processing phase** — For each row in `psrio_commands.csv`, loads the SDDP study with `psr.factory`, reads binary output files, applies resolution-aware temporal aggregation (supports both hourly and block granularity), and writes results as Parquet or CSV. Rows whose `.hdr`/`.bin` files are missing are reported once and skipped. If a `pathname` folder fails to load as a study (for example, a yearly clone folder that has only `sddp.dat` and downloaded results), the study of the nearest sibling folder that loads, with the year replaced by the folder's `ANO INICIAL` − 1…`n_years` − 1, is used for agent names, codes and the generator-bus mapping. `InitialYear` comes from the folder's own `sddp.dat`. If no such sibling loads (or `n_years` is 1), that folder's run aborts with an error.
 
 ### Key Input Files (expected in output folder)
 
@@ -112,15 +112,15 @@ python main.py
 A GUI folder picker appears. Select the folder containing the two CSV command files.
 
 Enable **Run folders listed in folders.csv** to use the selected folder as a batch
-parent instead. A `folders.csv` file is required with the header `Folder,Cloud,IO`.
-For example:
+parent instead. A `folders.csv` file is required with the header `Folder,Cloud,IO`
+or `Folder,Cloud,IO,n_years`. For example:
 
 ```csv
-Folder,Cloud,IO
-#DisabledFolder,1,1
-CloudOnly,1,0
-IOOnly,0,1
-BothPhases,1,1
+Folder,Cloud,IO,n_years
+#DisabledFolder,1,1,
+CloudOnly,1,0,3
+IOOnly,0,1,
+BothPhases,1,1,2
 ```
 
 `Cloud=1` runs `psrcloud_commands.csv`; `IO=1` runs `psrio_commands.csv`.
@@ -128,6 +128,12 @@ When both are enabled, a folder's IO phase starts only after all of that folder'
 Cloud commands (including downloads) finish. It does not wait for other folders.
 A `0` skips that phase entirely and leaves its child command CSV untouched.
 Both flags must be `0` or `1`; rows with both disabled are reported and skipped.
+`n_years` is the folder's total number of yearly cases, including the seed. It is
+used for the yearly clones, the yearly IO rows, and the seed-study lookback, which
+searches `n_years` − 1 earlier years. The value must be blank (default `7`) or a
+whole number from `1` to `20`. `1` runs the seed only. Any other value is an
+invalid row. Without the column, and in single-folder mode, `7` is used. Each row
+must have as many fields as the header.
 Relative folder paths resolve against the selected parent; absolute paths
 are also accepted. Blank lines and lines starting with `#` after trimming whitespace
 are silently ignored.

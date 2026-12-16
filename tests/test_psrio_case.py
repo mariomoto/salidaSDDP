@@ -221,7 +221,7 @@ def make_study(initial_year):
     return study
 
 
-def load_clone_cases(tmp_path, folders):
+def load_clone_cases(tmp_path, folders, *args):
     import psr.factory
 
     rows = ["command,pathname,levels,spawn,file,agents"]
@@ -245,7 +245,7 @@ def load_clone_cases(tmp_path, folders):
         patch("PSRTools.PSRIOCase.convert_to_short_path", side_effect=lambda path: path),
         patch("PSRTools.PSRIOCase.my_print"),
     ):
-        return PSRIOCasesList(str(tmp_path)), seed, loads
+        return PSRIOCasesList(str(tmp_path), *args), seed, loads
 
 
 def test_clone_folder_without_deck_uses_nearest_loadable_seed_study(tmp_path):
@@ -259,3 +259,17 @@ def test_clone_folder_without_deck_uses_nearest_loadable_seed_study(tmp_path):
 def test_folder_that_fails_to_load_without_seed_aborts(tmp_path):
     with pytest.raises(ValueError, match=r"no seed folder for years 2024-2029 loads"):
         load_clone_cases(tmp_path, [2030])
+
+
+@pytest.mark.parametrize("clone_count,error", [
+    (7, None),
+    (6, r"no seed folder for years 2030-2035 loads"),
+    (0, r"n_years is 1"),
+])
+def test_seed_study_lookback_follows_clone_count(tmp_path, clone_count, error):
+    if error is None:
+        cases, seed, _ = load_clone_cases(tmp_path, [2029, 2036], clone_count)
+        assert [case.study for case in cases.get_cases()] == [seed] * 2
+    else:
+        with pytest.raises(ValueError, match=error):
+            load_clone_cases(tmp_path, [2029, 2036], clone_count)
