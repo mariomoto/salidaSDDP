@@ -126,17 +126,31 @@ BothPhases,1,1
 `Cloud=1` runs `psrcloud_commands.csv`; `IO=1` runs `psrio_commands.csv`.
 When both are enabled, a folder's IO phase starts only after all of that folder's
 Cloud commands (including downloads) finish. It does not wait for other folders.
-A `0` skips that phase entirely, including reading its command file.
+A `0` skips that phase entirely and leaves its child command CSV untouched.
 Both flags must be `0` or `1`; rows with both disabled are reported and skipped.
 Relative folder paths resolve against the selected parent; absolute paths
 are also accepted. Blank lines and lines starting with `#` after trimming whitespace
-are silently ignored. Missing folders produce a warning and are skipped.
-Folders containing the command CSVs required for their enabled phases are submitted in list order and run
+are silently ignored.
+
+Before any batch job starts, the program reads the parent command CSV for each
+phase enabled anywhere in the list. A missing required parent CSV stops the batch,
+even if old child CSVs exist. Missing output folders are created. On **every batch
+run**, enabled child command CSVs are overwritten, including any previous case IDs,
+yearly clone rows, or manual edits. Parent CSVs are never rewritten by preparation.
+
+For both Cloud and IO, `folders.csv` is the only source of destination folder names.
+Each enabled folder receives every distinct row from that phase's parent template.
+The component between the last two backslashes in `pathname` is ignored and can
+be empty: `C:\models\baseline\2029` and `C:\models\\2029` both become
+`C:\models\high\2029` for folder `high`. The year and all other fields stay
+unchanged. Rows identical after substitution are written once, in first-seen
+order. A single `RunDownload` template row therefore suffices for all folders.
+
+Prepared folders are submitted in list order and run
 concurrently, with their own inputs and output files. Duplicate paths are skipped.
 All qualifying folders can run at once; completion order is not guaranteed.
 Only listed folders are run; there is no automatic child-folder scan.
-Folders missing an enabled phase's command CSV are skipped and reported. If the list file is missing
-or no entries qualify, an error is shown.
+If the list file is missing or no entries qualify, an error is shown.
 The toggle defaults to off and is available even without recent-folder history.
 One execution log is written in the selected parent folder for the entire batch.
 Log messages from concurrent folders may interleave. Invalid commands or file

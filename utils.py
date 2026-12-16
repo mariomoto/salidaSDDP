@@ -133,10 +133,7 @@ def my_print(msg: str):
     print(f"{nowstr} - {msg}")
 
 
-def get_output_folders(directory: str, include_subfolders: bool) -> list[FolderJob]:
-    if not include_subfolders:
-        return [FolderJob(directory)]
-
+def listed_folder_jobs(directory: str) -> list[FolderJob]:
     folders = []
     seen = set()
     list_path = os.path.join(directory, "folders.csv")
@@ -164,27 +161,40 @@ def get_output_folders(directory: str, include_subfolders: bool) -> list[FolderJ
                 my_print(f"Skipping '{path}': Cloud and IO are both disabled.")
                 continue
             path = os.path.abspath(os.path.join(directory, path))
-            if not os.path.isdir(path):
-                my_print(f"Warning: folder does not exist: '{path}'. Skipping.")
-                continue
             key = os.path.normcase(path)
             if key in seen:
                 my_print(f"Skipping duplicate folder: '{path}'.")
                 continue
             seen.add(key)
-            missing = [
-                filename
-                for filename, enabled in (
-                    ("psrcloud_commands.csv", run_cloud),
-                    ("psrio_commands.csv", run_io),
-                )
-                if enabled and not os.path.isfile(os.path.join(path, filename))
-            ]
-            if missing:
-                my_print(f"Skipping '{path}': missing {', '.join(missing)}.")
-                continue
             folders.append(FolderJob(path, run_cloud, run_io))
     if not folders:
+        raise ValueError(f"No runnable folders listed in '{list_path}'.")
+    return folders
+
+
+def get_output_folders(directory: str, include_subfolders: bool) -> list[FolderJob]:
+    if not include_subfolders:
+        return [FolderJob(directory)]
+
+    folders = []
+    for job in listed_folder_jobs(directory):
+        if not os.path.isdir(job.path):
+            my_print(f"Warning: folder does not exist: '{job.path}'. Skipping.")
+            continue
+        missing = [
+            filename
+            for filename, enabled in (
+                ("psrcloud_commands.csv", job.run_cloud),
+                ("psrio_commands.csv", job.run_io),
+            )
+            if enabled and not os.path.isfile(os.path.join(job.path, filename))
+        ]
+        if missing:
+            my_print(f"Skipping '{job.path}': missing {', '.join(missing)}.")
+            continue
+        folders.append(job)
+    if not folders:
+        list_path = os.path.join(directory, "folders.csv")
         raise ValueError(
             f"No runnable folders listed in '{list_path}' have the command files "
             "required by their enabled phases."

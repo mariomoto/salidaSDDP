@@ -21,10 +21,14 @@ def no_seed_expansion():
 @pytest.mark.parametrize("include_subfolders", [False, True])
 def test_main_runs_selected_jobs_with_one_log(tmp_path, include_subfolders):
     children = [tmp_path / "first", tmp_path / "second"]
-    for folder in children:
-        folder.mkdir()
-        for filename in ("psrcloud_commands.csv", "psrio_commands.csv"):
-            (folder / filename).touch()
+    (tmp_path / "psrcloud_commands.csv").write_text(
+        "command,version,price,memory,processes,pathname,parent_id,id,output_files,extensions\n"
+        r"Download,18,TRUE,,,C:\models\first\2029,,123,cmgbus," "\n", encoding="utf-8"
+    )
+    (tmp_path / "psrio_commands.csv").write_text(
+        "command,pathname,levels,spawn,file,agents\n"
+        r"csv,C:\models\seed\2029,X,,cmgbus," "\n", encoding="utf-8"
+    )
     (tmp_path / "folders.csv").write_text(
         "Folder,Cloud,IO\nfirst,1,0\nsecond,0,1\n", encoding="utf-8"
     )
@@ -46,6 +50,13 @@ def test_main_runs_selected_jobs_with_one_log(tmp_path, include_subfolders):
         call(str(children[1]), run_cloud=False, run_io=True),
     ] if include_subfolders else [call(str(tmp_path))]
     run_folder.assert_has_calls(expected_calls, any_order=True)
+    if include_subfolders:
+        assert (children[0] / "psrcloud_commands.csv").read_bytes() == (tmp_path / "psrcloud_commands.csv").read_bytes()
+        assert r"C:\models\second\2029" in (children[1] / "psrio_commands.csv").read_text()
+        assert not (children[0] / "psrio_commands.csv").exists()
+        assert not (children[1] / "psrcloud_commands.csv").exists()
+    else:
+        assert not any(folder.exists() for folder in children)
     start_log.assert_called_once_with(str(tmp_path))
     set_setting.assert_called_once_with("PASSKEY", "test-key")
 
@@ -75,7 +86,7 @@ def test_batch_reports_job_errors_after_other_folders_finish(error):
         patch("main.choose_directory_with_history", return_value=(r"C:\jobs", True)),
         patch("main.convert_to_short_path", side_effect=lambda path: path),
         patch("main.start_log_file"),
-        patch("main.get_output_folders", return_value=[
+        patch("main.prepare_batch_folders", return_value=[
             FolderJob(r"C:\jobs\first"), FolderJob(r"C:\jobs\second")
         ]),
         patch("main.open", mock_open(read_data="test-key"), create=True),
@@ -98,7 +109,7 @@ def test_batch_runs_all_folders_concurrently():
         patch("main.choose_directory_with_history", return_value=(r"C:\jobs", True)),
         patch("main.convert_to_short_path", side_effect=lambda path: path),
         patch("main.start_log_file"),
-        patch("main.get_output_folders", return_value=[FolderJob(folder) for folder in folders]),
+        patch("main.prepare_batch_folders", return_value=[FolderJob(folder) for folder in folders]),
         patch("main.open", mock_open(read_data="test-key"), create=True),
         patch("main.psr.factory.set_setting"),
         patch("main.run_folder", side_effect=lambda folder, **kwargs: barrier.wait(timeout=10)) as run_folder,
@@ -208,7 +219,7 @@ def test_cloud_only_batch_does_not_initialize_factory():
         patch("main.choose_directory_with_history", return_value=(r"C:\jobs", True)),
         patch("main.convert_to_short_path", side_effect=lambda path: path),
         patch("main.start_log_file"),
-        patch("main.get_output_folders", return_value=[FolderJob(r"C:\jobs\cloud", True, False)]),
+        patch("main.prepare_batch_folders", return_value=[FolderJob(r"C:\jobs\cloud", True, False)]),
         patch("main.open") as open_file,
         patch("main.psr.factory.set_setting") as set_setting,
         patch("main.run_folder") as run_folder,

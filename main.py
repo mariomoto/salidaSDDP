@@ -7,12 +7,13 @@ import PSRTools.PSRIOCase as sio
 import psr.cloud
 import psr.factory
 import sys
+from PSRTools.BatchPrep import prepare_batch_folders
 from PSRTools.Parameters import PSRCLOUD_COMMANDS_REQUIRING_CLIENT
 from PSRTools.SeedDeck import expand_psrio_rows, expand_single_case
 from utils import (
+    FolderJob,
     choose_directory_with_history,
     convert_to_short_path,
-    get_output_folders,
     my_print,
     start_log_file,
 )
@@ -119,7 +120,7 @@ def run_folder(output_folder: str, run_cloud: bool = True, run_io: bool = True) 
 
 
 def run_batch(output_folder: str, include_subfolders: bool) -> None:
-    folders = get_output_folders(output_folder, include_subfolders)
+    folders = prepare_batch_folders(output_folder) if include_subfolders else [FolderJob(output_folder)]
     if any(folder.run_io for folder in folders):
         with open(os.path.join("c:\\", "PSR", "passkey.txt"), "r") as f:
             passkey = f.read().strip()
