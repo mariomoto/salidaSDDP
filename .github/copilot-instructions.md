@@ -240,3 +240,8 @@ alone do not trigger an APK update.
 5. ~~**`get_bus_agents` silent empty mapping**~~ — `get_bus_agents` now skips plants without a bus mapping.
 6. ~~**`levels` field parsing**~~ — Validation added; invalid characters now raise `ValueError`.
 7. **Android companion** — No run cancellation or background completion notifications (the app polls only while the Run screen is visible), and only a debug-signed APK is built (no release signing config).
+8. **Yearly clones not fully tested** (`PSRTools/SeedDeck.py`, commit `9604a65`) — Likely places to debug:
+   - **Clone uploads**: never run against PSR Cloud with the seed's temporarily rewritten `sddp.dat`. Check that each clone case starts with the right `ANO INICIAL`.
+   - **Seed `sddp.dat` restore**: if the process is force-closed during a clone upload, the seed keeps that clone's year. Errors inside the program still restore it.
+   - **Invalid `psrio_commands.csv` commands**: rows such as `ncsv;nparquet` are copied to the clone years but skipped during processing, so no reports are produced for them.
+   - **IO expansion timing**: if the IO phase starts before the downloads have put the `.hdr`/`.bin` files in every clone folder, the expansion aborts and lists the missing files.
