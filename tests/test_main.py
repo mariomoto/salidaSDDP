@@ -9,6 +9,15 @@ import main
 from utils import FolderJob
 
 
+@pytest.fixture(autouse=True)
+def no_seed_expansion():
+    with (
+        patch("main.expand_single_case", return_value=None),
+        patch("main.expand_psrio_rows", return_value=False),
+    ):
+        yield
+
+
 @pytest.mark.parametrize("include_subfolders", [False, True])
 def test_main_runs_selected_jobs_with_one_log(tmp_path, include_subfolders):
     children = [tmp_path / "first", tmp_path / "second"]

@@ -1,4 +1,5 @@
 from pathlib import Path
+from contextlib import nullcontext
 from typing import List
 import threading
 import time
@@ -19,17 +20,36 @@ PATH_COLUMN = 5
 COMMANDS_FILE_LOCK = threading.Lock()
 
 
+def read_commands_text(commands_file: str) -> tuple[str, str]:
+    """Return the text of a command file and the encoding needed to write it back unchanged."""
+    with open(commands_file, "rb") as f:
+        data = f.read()
+    try:
+        text = data.decode("utf-8-sig")
+        encoding = "utf-8-sig" if data.startswith(b"\xef\xbb\xbf") else "utf-8"
+    except UnicodeDecodeError:
+        text = data.decode("latin-1")
+        encoding = "latin-1"
+    return text, encoding
+
+
+def write_commands_text(commands_file: str, text: str, encoding: str) -> None:
+    """Atomically replace a command file; caller must hold COMMANDS_FILE_LOCK."""
+    temp_file = f"{commands_file}.tmp"
+    try:
+        with open(temp_file, "w", encoding=encoding, newline="") as f:
+            f.write(text)
+        os.replace(temp_file, commands_file)
+    except OSError:
+        if os.path.exists(temp_file):
+            os.remove(temp_file)
+        raise
+
+
 def write_case_id(commands_file: str, line_number: int, original_path: str, case_id: int) -> None:
     """Store case_id in the id column of a psrcloud_commands.csv row, keeping all other bytes."""
     with COMMANDS_FILE_LOCK:
-        with open(commands_file, "rb") as f:
-            data = f.read()
-        try:
-            text = data.decode("utf-8-sig")
-            encoding = "utf-8-sig" if data.startswith(b"\xef\xbb\xbf") else "utf-8"
-        except UnicodeDecodeError:
-            text = data.decode("latin-1")
-            encoding = "latin-1"
+        text, encoding = read_commands_text(commands_file)
         lines = text.split("\n")
         if line_number >= len(lines):
             raise ValueError(f"row {line_number + 1} no longer exists")
@@ -40,15 +60,7 @@ def write_case_id(commands_file: str, line_number: int, original_path: str, case
             raise ValueError(f"row {line_number + 1} no longer matches '{original_path}'")
         fields[ID_COLUMN] = str(case_id)
         lines[line_number] = ",".join(fields) + line[len(body):]
-        temp_file = f"{commands_file}.tmp"
-        try:
-            with open(temp_file, "w", encoding=encoding, newline="") as f:
-                f.write("\n".join(lines))
-            os.replace(temp_file, commands_file)
-        except OSError:
-            if os.path.exists(temp_file):
-                os.remove(temp_file)
-            raise
+        write_commands_text(commands_file, "\n".join(lines), encoding)
 
 
 class PSRCloudCommand:
@@ -85,6 +97,9 @@ class PSRCloudCommand:
         self.version = version
         self.commands_file = commands_file
         self.line_number = line_number
+        # Set by SeedDeck.attach for the seed case and its yearly clones.
+        self.seed_deck = None
+        self.initial_year: int | None = None
 
 
 class PSRCloudCommandsList(List[PSRCloudCommand]):
@@ -156,6 +171,17 @@ class PSRCloudCase:
 
     def run_study(self):
         try:
+            return self.run_study_with_retry()
+        finally:
+            self.release_seed_deck()
+
+    def release_seed_deck(self):
+        command = self.psrcloud_command
+        if command.seed_deck is not None:
+            command.seed_deck.release(command.initial_year)
+
+    def run_study_with_retry(self):
+        try:
             status = self.try_run_study()
         except psr.cloud.CloudInputError as e:
             my_print(f"{self.psrcloud_command.casename}: {e}")
@@ -177,6 +203,8 @@ class PSRCloudCase:
         return status
 
     def download_files(self):
+        if self.psrcloud_command.seed_deck is not None:
+            self.psrcloud_command.seed_deck.ready.wait()
         if self.psrcloud_command.id:
             status, status_msg = self.client.get_status(self.psrcloud_command.id)
             if str(status) == "ExecutionStatus.SUCCESS":
@@ -238,24 +266,31 @@ class PSRCloudCase:
             my_print(f"{command.casename}({command.id}): could not save case id to {COMMANDS_FILENAME}: {e}")
 
     def try_run_study(self):
-        self.case = psr.cloud.Case(
-            name=self.psrcloud_command.casename,
-            data_path=self.psrcloud_command.pathname,
-            program="SDDP",
-            program_version=self.psrcloud_command.version,
-            execution_type="Operation Planning (Default)",
-            memory_per_process_ratio=self.psrcloud_command.memory_per_process_ratio,
-            price_optimized=self.psrcloud_command.optimized,
-            number_of_processes=self.psrcloud_command.number_of_processes,
-            repository_duration=2,
-            budget="",
-            parent_case_id=self.psrcloud_command.parent_id,
+        deck = self.psrcloud_command.seed_deck
+        upload = (
+            deck.uploading(self.psrcloud_command.initial_year)
+            if deck is not None
+            else nullcontext(self.psrcloud_command.pathname)
         )
         my_print(f"Study '{self.psrcloud_command.casename}' created.")
         status = None
         try:
-            assert isinstance(self.case, psr.cloud.Case)
-            case_id = self.client.run_case(self.case)
+            with upload as data_path:
+                self.case = psr.cloud.Case(
+                    name=self.psrcloud_command.casename,
+                    data_path=data_path,
+                    program="SDDP",
+                    program_version=self.psrcloud_command.version,
+                    execution_type="Operation Planning (Default)",
+                    memory_per_process_ratio=self.psrcloud_command.memory_per_process_ratio,
+                    price_optimized=self.psrcloud_command.optimized,
+                    number_of_processes=self.psrcloud_command.number_of_processes,
+                    repository_duration=2,
+                    budget="",
+                    parent_case_id=self.psrcloud_command.parent_id,
+                )
+                case_id = self.client.run_case(self.case)
+            self.release_seed_deck()
             self.psrcloud_command.id = case_id
             self.save_case_id()
             status, status_msg = self.client.get_status(self.psrcloud_command.id)

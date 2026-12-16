@@ -10,19 +10,29 @@ from PSRTools.Parameters import LIST_PSRIOOBJECT
 from PSRTools.Parameters import PSRIO_COMMANDS, parse_formats
 from PSRTools.PSRIOCommand import PSRIOCommand
 from PSRTools.Readme import Report, write_readme
+from PSRTools.SeedDeck import CLONE_COUNT, SDDP_DAT, get_initial_year
 from utils import my_print, convert_to_short_path, read_command_file
 
 
 class PSRIOCase:
 
     def __init__(
-        self, output_path: str, psr_study_path: str, original_path: str, psrio_commands_strings: List[str]
+        self,
+        output_path: str,
+        psr_study_path: str,
+        original_path: str,
+        psrio_commands_strings: List[str],
+        study: psr.factory.Study | None = None,
+        initial_year: int | None = None,
     ):
+        """study/initial_year: seed study and the clone's own ANO INICIAL for folders without a full deck."""
         self.output_path = output_path
         self.pathname = psr_study_path
         self.original_path = original_path
-        with PSR_FACTORY_LOCK:
-            self.study: psr.factory.Study = psr.factory.load_study(psr_study_path)
+        if study is None:
+            with PSR_FACTORY_LOCK:
+                study = psr.factory.load_study(psr_study_path)
+        self.study: psr.factory.Study = study
         self.psrio_commands: defaultdict[str, List[PSRIOCommand]] = defaultdict(list)
 
         self.gen_bus_dict = defaultdict(str)
@@ -68,8 +78,9 @@ class PSRIOCase:
                     lon = lon[0] if lon else ""
                 f.write(f"{bus_name},{bus_code},{lat},{lon}\n")
 
-        with PSR_FACTORY_LOCK:
-            initial_year = self.study.get("InitialYear")
+        if initial_year is None:
+            with PSR_FACTORY_LOCK:
+                initial_year = self.study.get("InitialYear")
         if not isinstance(initial_year, int):
             raise TypeError("Study InitialYear must be an integer")
         self.initial_year = initial_year
@@ -250,6 +261,8 @@ class PSRIOCasesList:
     def __init__(self, output_path: str):
 
         self.output_path = output_path
+        # Short path -> loaded study, or the FactoryException raised while loading it.
+        self.studies: dict[str, psr.factory.Study | psr.factory.api.FactoryException] = {}
         psrio_commands: defaultdict[str, list[str]] = defaultdict(list)
         original_paths: dict[str, str] = {}
         with read_command_file(os.path.join(output_path, "psrio_commands.csv")) as f:
@@ -282,13 +295,17 @@ class PSRIOCasesList:
                 continue
             my_print(f"PSRIOCasesList: {original_path}.")
             try:
-                self.psrio_cases_list.append(
-                    PSRIOCase(output_path, psr_study_path, original_path, psrio_commands_strings)
-                )
+                study = self.load_study(psr_study_path)
             except psr.factory.api.FactoryException as e:
                 error_msg = str(e).replace(psr_study_path, original_path)
-                my_print(f"PSRIOCasesList: Skipping '{original_path}': {error_msg}")
-                continue
+                seed_study, initial_year = self.load_seed_study(original_path, error_msg)
+                case = PSRIOCase(
+                    output_path, psr_study_path, original_path, psrio_commands_strings,
+                    seed_study, initial_year,
+                )
+            else:
+                case = PSRIOCase(output_path, psr_study_path, original_path, psrio_commands_strings, study)
+            self.psrio_cases_list.append(case)
 
         if self.psrio_cases_list:
             sddp_filepath = os.path.join(output_path, "study.csv")
@@ -296,6 +313,46 @@ class PSRIOCasesList:
                 f.write(f"InitialYear, {min(c.initial_year for c in self.psrio_cases_list)}\n")
                 f.write(f"NumberStages, {sum(c.number_stages for c in self.psrio_cases_list)}\n")
                 f.write(f"NumberSimulations, {self.psrio_cases_list[0].number_simulations}\n")
+
+    def load_study(self, psr_study_path: str) -> psr.factory.Study:
+        if psr_study_path not in self.studies:
+            try:
+                with PSR_FACTORY_LOCK:
+                    self.studies[psr_study_path] = psr.factory.load_study(psr_study_path)
+            except psr.factory.api.FactoryException as e:
+                self.studies[psr_study_path] = e
+        result = self.studies[psr_study_path]
+        if isinstance(result, psr.factory.api.FactoryException):
+            raise result
+        return result
+
+    def load_seed_study(self, original_path: str, error_msg: str) -> tuple[psr.factory.Study, int]:
+        """For a clone folder without a full deck: the nearest earlier-year sibling study that loads, and the clone's ANO INICIAL."""
+        folder = original_path.rstrip("\\/")
+        abort = f"PSRIOCasesList: cannot load '{original_path}' ({error_msg})"
+        if not folder[-4:].isdigit():
+            raise ValueError(f"{abort}; pathname does not end in a 4-digit year to find its seed folder.")
+        try:
+            with open(os.path.join(folder, SDDP_DAT), "rb") as f:
+                initial_year = get_initial_year(f.read())
+        except (OSError, ValueError) as e:
+            raise ValueError(f"{abort}; cannot read ANO INICIAL: {e}") from e
+        tried = []
+        for year in range(initial_year - 1, initial_year - CLONE_COUNT - 1, -1):
+            seed_path = folder[:-4] + str(year)
+            if not os.path.isdir(seed_path):
+                continue
+            tried.append(seed_path)
+            try:
+                study = self.load_study(convert_to_short_path(seed_path))
+            except psr.factory.api.FactoryException:
+                continue
+            my_print(f"PSRIOCasesList: '{original_path}' uses the study in '{seed_path}', InitialYear {initial_year}.")
+            return study, initial_year
+        raise ValueError(
+            f"{abort}; no seed folder for years {initial_year - CLONE_COUNT}-{initial_year - 1} loads"
+            + (f" (tried {', '.join(tried)})." if tried else " (none exist).")
+        )
 
     def get_cases(self) -> List[PSRIOCase]:
         return self.psrio_cases_list

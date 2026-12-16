@@ -38,6 +38,7 @@ def test_command_readers_preserve_accented_paths(tmp_path, encoding, kind):
         patch("PSRTools.PSRCloudCase.convert_to_short_path", side_effect=lambda path: path),
         patch("PSRTools.PSRIOCase.convert_to_short_path", side_effect=lambda path: path),
         patch("PSRTools.PSRIOCase.PSRIOCase") as case,
+        patch("PSRTools.PSRIOCase.PSRIOCasesList.load_study"),
     ):
         case.return_value.initial_year = 2029
         case.return_value.number_stages = 12

@@ -212,3 +212,50 @@ def test_spawn_code_m_adds_dmcmgb_command(tmp_path):
     command = case.psrio_commands["dmcmgbX_s"][0]
     assert command.file == "dmcmgb"
     assert command.spawn == "_s"
+
+
+def make_study(initial_year):
+    study = MagicMock()
+    metadata = {"InitialYear": initial_year, "NumberStages": 12, "NumberSimulations": 64}
+    study.get.side_effect = lambda name, metadata=metadata: metadata.get(name, [])
+    return study
+
+
+def load_clone_cases(tmp_path, folders):
+    import psr.factory
+
+    rows = ["command,pathname,levels,spawn,file,agents"]
+    for year in folders:
+        folder = tmp_path / "study" / str(year)
+        folder.mkdir(parents=True)
+        (folder / "sddp.dat").write_bytes(f"ANO INICIAL               {year}\r\n".encode())
+        rows.append(f"csv,{folder},X,,gerter,")
+    (tmp_path / "psrio_commands.csv").write_text("\n".join(rows) + "\n")
+    seed = make_study(2029)
+    loads = []
+
+    def load_study(path):
+        loads.append(path)
+        if path.endswith("2029"):
+            return seed
+        raise psr.factory.api.FactoryException("mcirc.dat - version 1.0 is no longer supported")
+
+    with (
+        patch("psr.factory.load_study", side_effect=load_study),
+        patch("PSRTools.PSRIOCase.convert_to_short_path", side_effect=lambda path: path),
+        patch("PSRTools.PSRIOCase.my_print"),
+    ):
+        return PSRIOCasesList(str(tmp_path)), seed, loads
+
+
+def test_clone_folder_without_deck_uses_nearest_loadable_seed_study(tmp_path):
+    cases, seed, loads = load_clone_cases(tmp_path, [2029, 2030, 2031])
+
+    assert [case.study for case in cases.get_cases()] == [seed] * 3
+    assert [case.initial_year for case in cases.get_cases()] == [2029, 2030, 2031]
+    assert [path[-4:] for path in loads] == ["2029", "2030", "2031"]
+
+
+def test_folder_that_fails_to_load_without_seed_aborts(tmp_path):
+    with pytest.raises(ValueError, match=r"no seed folder for years 2024-2029 loads"):
+        load_clone_cases(tmp_path, [2030])

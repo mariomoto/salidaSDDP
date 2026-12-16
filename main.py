@@ -8,6 +8,7 @@ import psr.cloud
 import psr.factory
 import sys
 from PSRTools.Parameters import PSRCLOUD_COMMANDS_REQUIRING_CLIENT
+from PSRTools.SeedDeck import expand_psrio_rows, expand_single_case
 from utils import (
     choose_directory_with_history,
     convert_to_short_path,
@@ -51,7 +52,10 @@ def run_then_download(client: psr.cloud.Client, psrcloud_command: sc.PSRCloudCom
 def run_folder(output_folder: str, run_cloud: bool = True, run_io: bool = True) -> None:
     output_folder = convert_to_short_path(output_folder)
     my_print(f"Processing folder: {output_folder}")
+    seed_deck = expand_single_case(output_folder) if run_cloud else None
     psrcloud_commands_list = sc.PSRCloudCommandsList(output_folder) if run_cloud else []
+    if seed_deck is not None:
+        seed_deck.attach(psrcloud_commands_list)
     client = (
         psr.cloud.Client()
         if any(
@@ -96,8 +100,11 @@ def run_folder(output_folder: str, run_cloud: bool = True, run_io: bool = True) 
 
     for thread in threads:
         thread.join()
+    if seed_deck is not None:
+        seed_deck.finalize()
     if not run_io:
         return
+    expand_psrio_rows(output_folder)
     psrio_cases_list = sio.PSRIOCasesList(output_folder)
 
     for psrio_case in psrio_cases_list.get_cases():
