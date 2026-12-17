@@ -4,6 +4,7 @@ from typing import List
 import threading
 import time
 import os
+import filelock
 import psr.cloud
 import psr.cloud.status
 from utils import my_print, convert_to_short_path, read_command_file
@@ -18,6 +19,9 @@ ID_COLUMN = 7
 PATH_COLUMN = 5
 # Serializes rewrites of command files by concurrently running cases.
 COMMANDS_FILE_LOCK = threading.Lock()
+# psr.cloud serializes submissions with a machine-wide file lock that gives up
+# after 300 s; queueing here without a timeout keeps our own decks from hitting it.
+SUBMISSION_LOCK = threading.Lock()
 
 
 def read_commands_text(commands_file: str) -> tuple[str, str]:
@@ -265,6 +269,19 @@ class PSRCloudCase:
         except (OSError, ValueError) as e:
             my_print(f"{command.casename}({command.id}): could not save case id to {COMMANDS_FILENAME}: {e}")
 
+    def submit_case(self) -> int:
+        """Submit one case at a time; keep waiting while another process holds psr.cloud's lock."""
+        while True:
+            try:
+                with SUBMISSION_LOCK:
+                    return self.client.run_case(self.case)
+            except psr.cloud.CloudError as e:
+                if not isinstance(e.__cause__, filelock.Timeout):
+                    raise
+                my_print(
+                    f"{self.psrcloud_command.casename}: PSR Cloud submission lock still busy; waiting again."
+                )
+
     def try_run_study(self):
         deck = self.psrcloud_command.seed_deck
         upload = (
@@ -289,7 +306,7 @@ class PSRCloudCase:
                     budget="",
                     parent_case_id=self.psrcloud_command.parent_id,
                 )
-                case_id = self.client.run_case(self.case)
+                case_id = self.submit_case()
             self.release_seed_deck()
             self.psrcloud_command.id = case_id
             self.save_case_id()

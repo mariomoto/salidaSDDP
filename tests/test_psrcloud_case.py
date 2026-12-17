@@ -1,5 +1,9 @@
 import os
+import threading
+import time
 
+import filelock
+import psr.cloud
 import pytest
 from unittest.mock import MagicMock, patch
 
@@ -128,3 +132,74 @@ def test_run_continues_when_case_id_cannot_be_saved(tmp_path):
     assert command.id == 987654
     assert (tmp_path / "psrcloud_commands.csv").read_text() == content
     assert not (tmp_path / "psrcloud_commands.csv.tmp").exists()
+
+def run_new_case(client, path):
+    path = str(path)
+    command = PSRCloudCommand("Run", "18.0.11", "TRUE", "2:1", "64", path, path, None, 0, "", "")
+    PSRCloudCase(client, command).run_study()
+    return command
+
+
+@pytest.fixture
+def finished_immediately():
+    with (
+        patch("PSRTools.PSRCloudCase.psr.cloud.status.FINISHED_STATUS", ["ExecutionStatus.SUCCESS"]),
+        patch("PSRTools.PSRCloudCase.my_print"),
+    ):
+        yield
+
+
+def test_submission_lock_timeout_keeps_waiting_with_price_optimization(tmp_path, finished_immediately):
+    def lock_timeout():
+        try:
+            raise filelock.Timeout("pycloud.lock")
+        except filelock.Timeout as cause:
+            raise psr.cloud.CloudError("Another PSR Cloud submission is holding the lock") from cause
+
+    calls = []
+
+    def run_case(case):
+        calls.append(case.price_optimized)
+        if len(calls) < 3:
+            lock_timeout()
+        return 4321
+
+    client = MagicMock()
+    client.run_case.side_effect = run_case
+    client.get_status.return_value = ("ExecutionStatus.SUCCESS", "Done")
+
+    command = run_new_case(client, tmp_path)
+
+    assert command.id == 4321
+    assert calls == [True, True, True]
+
+
+def test_concurrent_decks_submit_one_at_a_time(tmp_path, finished_immediately):
+    active = 0
+    peak = 0
+    guard = threading.Lock()
+
+    def run_case(case):
+        nonlocal active, peak
+        with guard:
+            active += 1
+            peak = max(peak, active)
+        time.sleep(0.05)
+        with guard:
+            active -= 1
+        return 1
+
+    client = MagicMock()
+    client.run_case.side_effect = run_case
+    client.get_status.return_value = ("ExecutionStatus.SUCCESS", "Done")
+    threads = [
+        threading.Thread(target=run_new_case, args=(client, tmp_path))
+        for _ in range(4)
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=10)
+
+    assert client.run_case.call_count == 4
+    assert peak == 1
