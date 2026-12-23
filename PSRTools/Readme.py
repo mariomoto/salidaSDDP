@@ -29,6 +29,7 @@ REPORT_DESCRIPTIONS = {
     "coster": "Generation costs of each thermal power plant.",
     "cmgbus": "Average spot energy price (marginal cost) at each bus.",
     "dmcmgb": "Monetary value of energy consumed at each bus, in kUSD, calculated as the product of the spot price and energy consumption.",
+    "Spillages": "Spilled hydro energy by system and curtailed energy by renewable power plant.",
 }
 
 # Output units that override the source file header, keyed by PSR file name.
@@ -115,7 +116,8 @@ def describe_report(report: Report) -> list[str]:
         "",
     ]
 
-    label = CODE_LABELS.get(object_types[0], "agent")
+    labels = {CODE_LABELS.get(object_type, "agent") for object_type in object_types}
+    label = next(iter(labels)) if len(labels) == 1 else "agent"
     code_header = f"{label}Code"
     width = max([len(code_header), *map(len, report.columns)])
     lines.append(f"  {code_header:<{width}}  {label}Name")

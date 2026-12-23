@@ -22,6 +22,8 @@ DICT_PSRFILE_PSRIOOBJECT = {
     "tarimn": PsrioObjectInfo("Bus", "tarimn", "sum", 0.001),
     "dmcmgb": PsrioObjectInfo("Bus", "dmcmgb", "sum", 0.001),
     "demand": PsrioObjectInfo("System", "demand", "sum", 1),
+    "enever": PsrioObjectInfo("System", "Spillages", "sum", 1),
+    "vergnd": PsrioObjectInfo("RenewablePlant", "Spillages", "sum", 1),
     "coster": PsrioObjectInfo("ThermalPlant", "coster", "sum", 1),
     "cosarr": PsrioObjectInfo("ThermalPlant", "cosarr", "sum", 1),
     "trstup": PsrioObjectInfo("ThermalPlant", "trstup", "mean", 1),

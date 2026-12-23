@@ -32,6 +32,8 @@ def test_hourly_levels_describe_daily_blocks():
     [
         ("gtcmgb", "Sales"),
         ("dmcmgb", "dmcmgb"),
+        ("enever", "Spillages"),
+        ("vergnd", "Spillages"),
         ("demxba", None),
     ],
 )
@@ -62,3 +64,18 @@ def test_dmcmgb_units_are_thousands_of_dollars_regardless_of_header(factor):
     lines = describe_report(Report([command], ["year", "month", "day", "block", "scenario"], ["1"]))
 
     assert "Units:    k$" in lines
+
+
+def test_combined_spillages_uses_agent_code_label():
+    enever = SimpleNamespace(
+        file="enever", units="GWh", factor=1, agent_names={1: "SEN"}, original_path=r"C:\study", levels="MB"
+    )
+    vergnd = SimpleNamespace(
+        file="vergnd", units="GWh", factor=1, agent_names={2001: "SOL.GUANCHOI"}, original_path=r"C:\study", levels="MB"
+    )
+
+    lines = describe_report(Report([enever, vergnd], ["year", "month", "block", "scenario"], ["1", "2001"]))
+
+    assert f"Contents: {REPORT_DESCRIPTIONS['Spillages']}" in lines
+    assert "Source:   enever, vergnd (System, RenewablePlant)" in lines
+    assert "  agentCode  agentName" in lines

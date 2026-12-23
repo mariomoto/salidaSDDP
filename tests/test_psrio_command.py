@@ -224,3 +224,86 @@ class TestBusDemandScaling:
         assert any(f"{operation}:" in call.args[0] for call in log.call_args_list)
         assert cmd.agent_names == {1: "Bus A"}
         assert cmd.units == "k$"
+
+
+class TestSpilledEnergy:
+    @pytest.mark.parametrize(
+        "file, object_type, agent_name",
+        [
+            ("enever", "System", "SEN"),
+            ("vergnd", "RenewablePlant", "SOL.GUANCHOI"),
+        ],
+    )
+    @pytest.mark.parametrize(
+        "levels, index, values, expected_index, expected_values",
+        [
+            (
+                "B",
+                pd.MultiIndex.from_product(
+                    [[2026], [8], [1], [1, 2, 3]],
+                    names=["year", "month", "scenario", "block"],
+                ),
+                [10.0, 20.0, 5.0],
+                pd.MultiIndex.from_tuples(
+                    [(2026, 8, 1, 1)],
+                    names=["year", "month", "block", "scenario"],
+                ),
+                [35.0],
+            ),
+            (
+                "B",
+                pd.MultiIndex.from_product(
+                    [[2026], [8], [1], range(1, 25)],
+                    names=["year", "month", "scenario", "hour"],
+                ),
+                [1.0] * 24,
+                pd.MultiIndex.from_product(
+                    [[2026], [8], [1], ["D", "M", "N"], [1]],
+                    names=["year", "month", "day", "block", "scenario"],
+                ),
+                [10.0, 8.0, 6.0],
+            ),
+            (
+                "X",
+                pd.MultiIndex.from_tuples(
+                    [(2026, 8, 1, 24), (2026, 8, 1, 25)],
+                    names=["year", "month", "scenario", "hour"],
+                ),
+                [3.0, 4.0],
+                pd.MultiIndex.from_tuples(
+                    [(2026, 8, 1, 23, 1), (2026, 8, 2, 0, 1)],
+                    names=["year", "month", "day", "hour", "scenario"],
+                ),
+                [3.0, 4.0],
+            ),
+        ],
+    )
+    def test_processes_block_and_hourly_resolutions(
+        self, tmp_path, file, object_type, agent_name, levels, index, values, expected_index, expected_values
+    ):
+        from PSRTools.PSRIOCommand import PSRIOCommand
+
+        for ext in ("hdr", "bin"):
+            (tmp_path / f"{file}.{ext}").touch()
+        agent = MagicMock()
+        agent.name = agent_name
+        agent.code = 1
+        study = MagicMock()
+        study.get.return_value = [agent]
+        cmd = PSRIOCommand(study, str(tmp_path), "/orig", "csv", levels, "", file, "")
+        loaded_dataframe = MagicMock()
+        loaded_dataframe.get.return_value = "GWh"
+        loaded_dataframe.to_pandas.return_value = pd.DataFrame(
+            {agent_name: values}, index=index
+        )
+
+        with patch("psr.factory.load_dataframe", return_value=loaded_dataframe) as mock_load:
+            result = cmd.process_bin_to_dataframe()
+
+        study.get.assert_called_once_with(object_type)
+        assert mock_load.call_args.kwargs["options"] == {"FilterAgents": [agent_name]}
+        expected = pd.DataFrame({1: expected_values}, index=expected_index)
+        pd.testing.assert_frame_equal(result, expected, check_column_type=False)
+        assert cmd.agent_names == {1: agent_name}
+        assert cmd.units == "GWh"
+        assert cmd.factor == 1

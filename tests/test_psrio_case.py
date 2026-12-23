@@ -214,6 +214,39 @@ def test_spawn_code_m_adds_dmcmgb_command(tmp_path):
     assert command.spawn == "_s"
 
 
+def test_enever_and_vergnd_combine_into_spillages(tmp_path):
+    study = make_study(2026)
+    index = pd.MultiIndex.from_tuples(
+        [(2026, 8, 1, 1)], names=["year", "month", "block", "scenario"]
+    )
+    frames = [
+        pd.DataFrame({1: [18.5]}, index=index),
+        pd.DataFrame({2001: [2.5]}, index=index),
+    ]
+
+    with (
+        patch("psr.factory.load_study", return_value=study),
+        patch("PSRTools.PSRIOCommand.PSRIOCommand.process_bin_to_dataframe", side_effect=frames),
+    ):
+        case = PSRIOCase(
+            str(tmp_path),
+            str(tmp_path),
+            str(tmp_path),
+            ["csv;parquet,X,,enever,", "csv;parquet,X,,vergnd,"],
+        )
+        case.run_psrio_commands()
+
+    expected = pd.DataFrame({1: [18.5], 2001: [2.5]}, index=index)
+    pd.testing.assert_frame_equal(
+        pd.read_csv(tmp_path / "SpillagesX.csv", index_col=[0, 1, 2, 3]),
+        expected.rename(columns=str),
+    )
+    pd.testing.assert_frame_equal(
+        pd.read_parquet(tmp_path / "SpillagesX.parquet"),
+        expected,
+    )
+
+
 def make_study(initial_year):
     study = MagicMock()
     metadata = {"InitialYear": initial_year, "NumberStages": 12, "NumberSimulations": 64}
