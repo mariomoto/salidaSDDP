@@ -10,6 +10,7 @@ UML/.*.bkp
 *.pkg
 *.html
 *.txt
+!requirements-databricks.txt
 *.pyz
 *.exe
 *.log

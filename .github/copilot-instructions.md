@@ -2,9 +2,11 @@
 
 ## Overview
 
-Windows desktop tool that orchestrates PSR SDDP energy model studies: submits cases to PSR Cloud for execution, downloads results, and post-processes binary output files into Parquet/CSV using the `psr.factory` SDK.
+Windows desktop tool that orchestrates PSR SDDP energy model studies: submits cases to PSR Cloud for execution, downloads results, and post-processes binary output files into Parquet/CSV or Databricks tables using the `psr.factory` SDK.
 
-An Android companion app (`android/`) drives the same runs remotely through `server.py`, an HTTP API served from the Windows PC; all PSR work still happens on the PC.
+For the optional unfiltered Databricks `tbl` output, see [DATABRICKS.md](../DATABRICKS.md).
+
+An Android companion app (`android/`) drives the same runs remotely through `server.py`, an HTTP API served from the Windows PC; `tbl` processing runs on Databricks compute.
 
 ## Architecture
 
@@ -16,6 +18,8 @@ psrcloud_list_cases.py   — Standalone CLI: lists SDDP cases finished successfu
 build.py                 — PyInstaller one-file build script
 
 PSRTools/
+  DatabricksTable.py     — Starts a Databricks staging job and replaces one Cloud case's rows in a managed Delta table
+  DatabricksWorker.py    — Runs on Databricks: downloads PSR Cloud results and stages unfiltered data in a volume
   FactoryLock.py         — Shared lock for concurrent PSR Factory access
   Parameters.py          — Static lookup tables: PSR file ↔ object type mapping, aggregation operations, output formats
   PSRCloudCase.py        — PSRCloudCommand (data class), PSRCloudCommandsList (CSV parser), PSRCloudCase (submit/poll/download via psr.cloud)
@@ -39,15 +43,15 @@ android/                 — Android companion app (Kotlin, Jetpack Compose); re
 1. User selects an output folder containing `psrcloud_commands.csv` and `psrio_commands.csv`.
 2. **Cloud phase** — For each row in `psrcloud_commands.csv`, the tool runs/downloads cases on PSR Cloud (threaded). Commands: `Run`, `Download`, `RunDownload`. When PSR Cloud assigns a case id to a `Run` or `RunDownload` row, it is written to that row's `id` column; if the file cannot be updated (for example, it is open in Excel), the error is logged and the run continues. On `CloudError`, retries without price optimization before giving up. Submissions (upload and enqueue) run one at a time across all folders. When the `psr.cloud` machine-wide submission lock times out (300 s, for example while another process is submitting), the deck keeps waiting and retrying with its price-optimization setting unchanged. Downloads of unfinished cases are skipped and the status is logged. Before downloading, the case's PSR Cloud file list is checked: cases with no result files (for example, a stale case id) are skipped, and requested files missing on PSR Cloud are logged. If the list cannot be retrieved, the download proceeds.
    **Yearly clones** — If `psrcloud_commands.csv` has exactly one data row and its command is `Run` or `RunDownload`, `n_years` − 1 clone rows are appended to the file before submitting (6 by default; `n_years` comes from `folders.csv` and is 7 when blank, missing, or in single-folder mode; `n_years = 1` adds no clones). Each clone duplicates the row with an empty `id`, and the last four digits of `pathname` are replaced by the seed's `ANO INICIAL` + 1…`n_years` − 1. The run aborts if `pathname` does not end in the `ANO INICIAL` value from the seed's `sddp.dat`. All `n_years` cases run concurrently, but uploads are serialized from the seed folder: for each clone, the seed's `sddp.dat` is temporarily rewritten with that clone's `ANO INICIAL` and restored after the upload. Once every case has finished uploading, sibling clone folders are created (or reused) with only their own `sddp.dat`, which is overwritten. Results are then downloaded into those folders. This also applies to each listed folder in batch mode.
-   **Yearly IO rows** — Right before the post-processing phase, if every data row in `psrio_commands.csv` has the same `pathname`, `n_years` − 1 copies of all rows are appended (grouped by year; 2030…2035 for a 2029 seed with the default). Only `pathname` changes. The same `ANO INICIAL` check applies. Rows with invalid commands are copied too. Each clone folder must already exist and contain the `.hdr`/`.bin` of every row's `file` and spawned files, including rows with invalid commands; otherwise the folder's run aborts before any rows are written. This is independent of the cloud expansion and applies to each listed folder in batch mode.
-3. **Post-processing phase** — For each row in `psrio_commands.csv`, loads the SDDP study with `psr.factory`, reads binary output files, applies resolution-aware temporal aggregation (supports both hourly and block granularity), and writes results as Parquet or CSV. Rows whose `.hdr`/`.bin` files are missing are reported once and skipped. If a `pathname` folder fails to load as a study (for example, a yearly clone folder that has only `sddp.dat` and downloaded results), the study of the nearest sibling folder that loads, with the year replaced by the folder's `ANO INICIAL` − 1…`n_years` − 1, is used for agent names, codes and the generator-bus mapping. `InitialYear` comes from the folder's own `sddp.dat`. If no such sibling loads (or `n_years` is 1), that folder's run aborts with an error.
+   **Yearly IO rows** — Right before the post-processing phase, if every data row in `psrio_commands.csv` has the same `pathname`, `n_years` − 1 copies of local CSV/Parquet and invalid rows are appended, grouped by year. `tbl`-only rows are not copied; mixed rows are copied without `tbl` or `case_id`. The same `ANO INICIAL` check applies. Each clone folder must already exist and contain the `.hdr`/`.bin` of every copied row's `file` and spawned files, including rows with invalid commands; otherwise the folder's run aborts before any rows are written. This is independent of the cloud expansion and applies to each listed folder in batch mode.
+3. **Post-processing phase** — CSV/Parquet rows load the local SDDP study and binary files and apply resolution-aware temporal aggregation. A `tbl` row requires `case_id`: a Databricks serverless job downloads that case's HDR/BIN files to Databricks, reads them unfiltered and stages data for insertion by the SQL warehouse, without downloading them to the PC. `tbl`-only rows do not load a local study. Missing Cloud results abort `tbl`; missing local files are skipped for CSV/Parquet. If a local `pathname` folder fails to load as a study (for example, a yearly clone folder that has only `sddp.dat` and downloaded results), the study of the nearest sibling folder that loads, with the year replaced by the folder's `ANO INICIAL` − 1…`n_years` − 1, is used for agent names, codes and the generator-bus mapping. `InitialYear` comes from the folder's own `sddp.dat`. If no such sibling loads (or `n_years` is 1), that folder's run aborts with an error.
 
 ### Key Input Files (expected in output folder)
 
 | File | Format |
 | --- | --- |
 | `psrcloud_commands.csv` | `command, version, optimized, memory_per_process_ratio, number_of_processes, psr_study_path, parent_id, id, output_files, extensions` (`memory_per_process_ratio`: `2:1` or `4:1`; `number_of_processes`: `64`, `128`, `192`, or `256`, default `128` when empty or invalid; `extensions`: `;`-separated subset of `dat`, `hdr`, `bin`, or empty) |
-| `psrio_commands.csv` | `command, psr_study_path, levels, spawn, file, agents` (`command`: `parquet`, `csv`, or `;`-separated combination such as `csv;parquet`; other values skip the row) |
+| `psrio_commands.csv` | `command, psr_study_path, levels, spawn, file, agents[, case_id]` (`command`: `parquet`, `csv`, `tbl`, or a `;`-separated combination such as `csv;tbl`; `tbl` requires a positive PSR Cloud `case_id`; other values skip the row) |
 
 ### Levels Grammar (temporal aggregation tokens)
 
@@ -93,7 +97,9 @@ matching rows are instead summed or averaged across folders according to the
 output's operation, leaving only `year = 1`. Averages weight each folder's result
 equally, regardless of its number of original observations. Other index levels
 remain separate unless removed by the requested aggregation tokens.
-Outputs are rebuilt at the start of each run.
+CSV and Parquet outputs are rebuilt at the start of each run. Databricks
+tables instead replace only the rows for the source PSR Cloud case ID in each
+requested table.
 
 ## How to Run
 
@@ -165,9 +171,10 @@ the batch displays the errors and exits unsuccessfully.
 
 ### Run from Android (remote companion)
 
-The Android app mirrors the desktop flow, but every PSR Cloud and PSR Factory
-operation still runs on the Windows PC, with the same prerequisites as above.
-PSR Cloud credentials must work there without an interactive prompt.
+The Android app mirrors the desktop flow. Local operations run on the Windows
+PC; `tbl` processing runs on Databricks compute. The PC must satisfy the same
+prerequisites as above, and PSR Cloud credentials must work there without an
+interactive prompt when the Cloud phase is enabled.
 
 1. On the PC, start the API server (options: `--host`, default `0.0.0.0`; `--port`, default `8765`):
 
@@ -246,7 +253,7 @@ alone do not trigger an APK update.
 - **PSR Factory access**: Folder workers share a lock around SDK calls and native object reads; cloud work and non-SDK post-processing can still run concurrently.
 - **Hardcoded passkey path**: `C:\PSR\passkey.txt`.
 - **Command CSV encoding**: UTF-8 (with or without BOM), falling back silently to Latin-1.
-- **No CLI arguments**: All configuration is via the CSV files in the selected folder (`server.py` only takes `--host`/`--port`; `psrcloud_list_cases.py` takes `-d`/`-o`/`-w`/`-wo`).
+- **No CLI arguments**: Commands are configured via CSV files in the selected folder; optional Databricks connection settings use environment variables and SDK authentication (`server.py` only takes `--host`/`--port`; `psrcloud_list_cases.py` takes `-d`/`-o`/`-w`/`-wo`).
 - **Remote API security**: `server.py` serves plain HTTP authenticated with a bearer token; expose it only on trusted networks or a VPN.
 - **Remote run output**: `server.py` permanently routes `sys.stdout`/`sys.stderr` so output from any thread (including `psr.cloud` log handlers) reaches the active run's log; HTTP request logs go to the console only.
 - **Short-path conversion**: Converts only the parent directory to 8.3 format; final folder name is preserved verbatim. Relative paths and failed conversions raise an error instead of redirecting downloads to the working directory.

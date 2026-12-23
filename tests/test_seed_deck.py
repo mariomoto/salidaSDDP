@@ -179,6 +179,49 @@ def test_psrio_expansion_ignores_files_with_several_pathnames(tmp_path):
     assert (tmp_path / "psrio_commands.csv").read_bytes() == before
 
 
+def test_tbl_only_rows_do_not_expand_or_require_local_study(tmp_path):
+    commands = tmp_path / "psrio_commands.csv"
+    commands.write_text(
+        "command,pathname,levels,spawn,file,agents,case_id\n"
+        f"tbl,{tmp_path / 'missing'},X,,demxba,,123\n",
+        encoding="utf-8",
+    )
+    before = commands.read_bytes()
+    assert expand_psrio_rows(str(tmp_path)) is False
+    assert commands.read_bytes() == before
+
+
+def test_mixed_tbl_clones_keep_only_local_format_and_clear_case_id(tmp_path):
+    seed = make_psrio_folder(tmp_path, rows=[
+        "tbl;csv,{seed},X,,gerter,,123",
+        "tbl,{seed},X,,demxba,,124",
+    ])
+    commands = tmp_path / "psrio_commands.csv"
+    data = commands.read_bytes().replace(b"file,agents\r\n", b"file,agents,case_id\r\n")
+    commands.write_bytes(data)
+
+    assert expand_psrio_rows(str(tmp_path), 1) is True
+
+    lines = commands.read_bytes().decode().split("\r\n")
+    assert f"tbl;csv,{seed},X,,gerter,,123" in lines
+    assert f"tbl,{seed},X,,demxba,,124" in lines
+    assert f"csv,{tmp_path / 'study' / '2030'},X,,gerter,," in lines
+    assert not any(
+        line.startswith("tbl") and f"{tmp_path / 'study' / '2030'}" in line
+        for line in lines
+    )
+
+
+def test_invalid_tbl_case_id_does_not_append_local_clones(tmp_path):
+    make_psrio_folder(tmp_path, rows=["tbl;csv,{seed},X,,gerter,,"])
+    commands = tmp_path / "psrio_commands.csv"
+    commands.write_bytes(commands.read_bytes().replace(b"file,agents\r\n", b"file,agents,case_id\r\n"))
+    before = commands.read_bytes()
+    with pytest.raises(ValueError, match="case_id"):
+        expand_psrio_rows(str(tmp_path), 1)
+    assert commands.read_bytes() == before
+
+
 def test_psrio_expansion_aborts_when_clone_results_are_missing(tmp_path):
     make_psrio_folder(tmp_path, skip={(2031, "cmgbus.bin"), (2035, "coster.hdr")})
     before = (tmp_path / "psrio_commands.csv").read_bytes()

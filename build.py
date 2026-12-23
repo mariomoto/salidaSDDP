@@ -35,6 +35,7 @@ excludes = [
 args = [
     "--onefile",
     "--add-binary", f"{pkg_path};psr/factory",
+    "--add-data", "PSRTools\\DatabricksWorker.py;PSRTools",
 ]
 
 for mod in excludes:

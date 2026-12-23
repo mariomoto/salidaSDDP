@@ -112,14 +112,6 @@ def run_folder(
     expand_psrio_rows(output_folder, clone_count)
     psrio_cases_list = sio.PSRIOCasesList(output_folder, clone_count)
 
-    for psrio_case in psrio_cases_list.get_cases():
-        for base_filename, psrio_command_list in psrio_case.psrio_commands.items():
-            formats = {fmt for cmd in psrio_command_list for fmt in cmd.formats}
-            for fmt in formats:
-                filepath = os.path.join(output_folder, f"{base_filename}.{fmt}")
-                if os.path.exists(filepath):
-                    os.remove(filepath)
-
     psrio_cases_list.run_psrio_commands()
 
 

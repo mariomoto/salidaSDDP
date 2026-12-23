@@ -1,5 +1,6 @@
 import pandas as pd
 import os
+import re
 import reprlib
 import psr.factory
 from PSRTools.FactoryLock import PSR_FACTORY_LOCK
@@ -31,6 +32,8 @@ class PSRIOCommand:
         self.levels = levels if levels else "X"
         self.spawn = spawn
         self.file = file
+        if "tbl" in self.formats and not re.fullmatch(r"[A-Za-z0-9_]+", self.file):
+            raise ValueError(f"Invalid source filename for tbl output: {self.file!r}")
         self.agents = agents
         self.local_agents = agents
         self.dict_psrio_objects = dict()
@@ -40,7 +43,9 @@ class PSRIOCommand:
         self.units = ""
         self.factor: float = 1
 
-        invalid_chars = set(self.levels) - VALID_LEVELS
+        invalid_chars = set(self.levels) - VALID_LEVELS if any(
+            fmt != "tbl" for fmt in self.formats
+        ) else set()
         if invalid_chars:
             raise ValueError(
                 f"Invalid level characters {invalid_chars} in levels='{self.levels}'. "

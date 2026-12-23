@@ -1,0 +1,2 @@
+databricks-sdk>=0.180.0,<0.181
+pyarrow

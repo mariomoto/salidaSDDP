@@ -56,6 +56,13 @@ class TestMissingResultFiles:
         load_dataframe.assert_not_called()
 
 
+def test_tbl_rejects_source_paths_in_the_file_column():
+    from PSRTools.PSRIOCommand import PSRIOCommand
+
+    with pytest.raises(ValueError, match="Invalid source filename"):
+        PSRIOCommand(MagicMock(), "study", "study", "tbl", "", "", r"..\other", "")
+
+
 class TestHourlyBlocks:
     @pytest.mark.parametrize(
         "file, values",

@@ -42,7 +42,7 @@ LIST_PSRIOOBJECT = [
     "ThermalPlant",
 ]
 
-PSRIO_COMMANDS = ["parquet", "csv"]
+PSRIO_COMMANDS = ["parquet", "csv", "tbl"]
 
 HOUR_BLOCKS = {
     "M": set(range(0, 8)),
@@ -62,6 +62,14 @@ def parse_formats(command: str) -> list[str]:
     return list(dict.fromkeys(
         fmt for fmt in (c.strip().lower() for c in command.split(";")) if fmt in PSRIO_COMMANDS
     ))
+
+
+def parse_table_case_id(value: str) -> int:
+    value = value.strip()
+    if not value.isascii() or not value.isdigit() or int(value) < 1:
+        raise ValueError("Every tbl row requires a positive integer case_id in psrio_commands.csv.")
+    return int(value)
+
 
 ALLOWED_EXTENSIONS = {"dat", "hdr", "bin"}
 

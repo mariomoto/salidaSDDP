@@ -5,6 +5,7 @@ import pandas as pd
 import pytest
 
 from PSRTools.PSRIOCase import PSRIOCase, PSRIOCasesList
+from PSRTools.PSRIOCommand import PSRIOCommand
 
 
 def test_writes_aggregated_integer_study_metadata(tmp_path):
@@ -36,6 +37,112 @@ def test_writes_aggregated_integer_study_metadata(tmp_path):
     assert (tmp_path / "study.csv").read_text(encoding="utf-8") == (
         "InitialYear, 2025\nNumberStages, 36\nNumberSimulations, 10\n"
     )
+
+
+def test_tbl_only_uses_cloud_case_without_local_study_and_deduplicates(tmp_path):
+    study_path = str(tmp_path / "not-present")
+    (tmp_path / "psrio_commands.csv").write_text(
+        "command,pathname,levels,spawn,file,agents,case_id\n"
+        f"tbl,{study_path},Y,C,demxba,selected,123\n"
+        f"tbl,{study_path},X,,demxba,other,123\n"
+        f"tbl,{study_path},X,,demxba,,124\n",
+        encoding="utf-8",
+    )
+    with (
+        patch("psr.factory.load_study") as load,
+        patch("PSRTools.PSRIOCase.convert_to_short_path") as short_path,
+        patch("PSRTools.DatabricksTable.DatabricksTableWriter") as writer,
+    ):
+        cases = PSRIOCasesList(str(tmp_path))
+        cases.run_psrio_commands()
+    load.assert_not_called()
+    short_path.assert_not_called()
+    assert cases.get_cases() == []
+    writer.return_value.write.assert_called_once_with([
+        (123, "cmgbus", study_path), (123, "demxba", study_path), (124, "demxba", study_path)
+    ])
+    assert not (tmp_path / "study.csv").exists()
+
+
+def test_mixed_tbl_and_csv_keeps_local_csv_behavior(tmp_path):
+    study_path = str(tmp_path / "study")
+    (tmp_path / "psrio_commands.csv").write_text(
+        "command,pathname,levels,spawn,file,agents,case_id\n"
+        f"tbl;csv,{study_path},Y,,cmgbus,selected,123\n",
+        encoding="utf-8",
+    )
+    study = MagicMock()
+    study.get.side_effect = lambda name: {
+        "InitialYear": 2029, "NumberStages": 12, "NumberSimulations": 1,
+    }.get(name, [])
+    filtered = pd.DataFrame(
+        {1: [2.0]}, index=pd.MultiIndex.from_tuples([(1, 1)], names=["year", "hour"])
+    )
+    with (
+        patch("psr.factory.load_study", return_value=study),
+        patch("PSRTools.PSRIOCase.convert_to_short_path", side_effect=lambda path: path),
+        patch("PSRTools.DatabricksTable.DatabricksTableWriter") as writer,
+        patch.object(PSRIOCommand, "process_bin_to_dataframe", return_value=filtered) as process,
+    ):
+        PSRIOCasesList(str(tmp_path)).run_psrio_commands()
+    process.assert_called_once()
+    writer.return_value.write.assert_called_once_with([(123, "cmgbus", study_path)])
+    assert (tmp_path / "cmgbusY.csv").exists()
+
+
+@pytest.mark.parametrize("case_id", ["", "0", "-1", "1.5"])
+def test_tbl_requires_valid_case_id_before_accessing_study(tmp_path, case_id):
+    (tmp_path / "psrio_commands.csv").write_text(
+        "command,pathname,levels,spawn,file,agents,case_id\n"
+        f"tbl,{tmp_path / 'study'},X,,demxba,,{case_id}\n",
+        encoding="utf-8",
+    )
+    with patch("psr.factory.load_study") as load, pytest.raises(ValueError, match="case_id"):
+        PSRIOCasesList(str(tmp_path))
+    load.assert_not_called()
+
+
+def test_tbl_rejects_missing_case_id_column_and_conflicting_paths(tmp_path):
+    commands = tmp_path / "psrio_commands.csv"
+    commands.write_text(
+        "command,pathname,levels,spawn,file,agents\n"
+        f"tbl,{tmp_path / 'first'},X,,demxba,\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="case_id"):
+        PSRIOCasesList(str(tmp_path))
+
+    commands.write_text(
+        "command,pathname,levels,spawn,file,agents,case_id\n"
+        f"tbl,{tmp_path / 'first'},X,,demxba,,123\n"
+        f"tbl,{tmp_path / 'second'},X,,demxba,,123\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="conflicting study paths"):
+        PSRIOCasesList(str(tmp_path))
+
+
+def test_tbl_failure_does_not_delete_existing_local_reports(tmp_path):
+    study = MagicMock()
+    study.get.side_effect = lambda name: {
+        "InitialYear": 2029, "NumberStages": 12, "NumberSimulations": 1,
+    }.get(name, [])
+    (tmp_path / "psrio_commands.csv").write_text(
+        "command,pathname,levels,spawn,file,agents,case_id\n"
+        f"tbl;parquet,{tmp_path / 'study'},X,,gerter,,123\n",
+        encoding="utf-8",
+    )
+    existing = tmp_path / "EnergyOutputsX.parquet"
+    existing.write_bytes(b"existing report")
+    with (
+        patch("psr.factory.load_study", return_value=study),
+        patch("PSRTools.PSRIOCase.convert_to_short_path", side_effect=lambda path: path),
+        patch("PSRTools.DatabricksTable.DatabricksTableWriter") as writer,
+    ):
+        writer.return_value.write.side_effect = OSError("Databricks unavailable")
+        with pytest.raises(OSError, match="Databricks unavailable"):
+            PSRIOCasesList(str(tmp_path)).run_psrio_commands()
+    assert existing.read_bytes() == b"existing report"
 
 
 @pytest.mark.parametrize("formats", ["csv", "csv;parquet"])
