@@ -311,6 +311,57 @@ def test_run_and_tbl_combination_runs_first_then_exports_new_case_id(tmp_path):
     ])
 
 
+def test_run_tbl_waits_for_cloud_completion_before_exporting(tmp_path):
+    study_path = str(tmp_path / "2029")
+    commands_file = tmp_path / "psrcloud_commands.csv"
+    commands_file.write_text(
+        "command,version,price,memory,processes,pathname,parent_id,id,output_files,extensions\n"
+        f"Run;Tbl,18.0.11,TRUE,,,{study_path},,123,gerter;gerhid,\n",
+        encoding="utf-8",
+    )
+    polling, finish = Event(), Event()
+
+    def wait_for_completion(seconds):
+        assert seconds == 60
+        polling.set()
+        if not finish.wait(timeout=10):
+            raise TimeoutError("Cloud completion was not released")
+
+    with (
+        patch("main.convert_to_short_path", side_effect=lambda path: path),
+        patch("PSRTools.PSRCloudCase.convert_to_short_path", side_effect=lambda path: path),
+        patch("main.psr.cloud.Client") as cloud_client,
+        patch("PSRTools.PSRCloudCase.psr.cloud.Case"),
+        patch("PSRTools.PSRCloudCase.psr.cloud.status.FINISHED_STATUS", ["ExecutionStatus.SUCCESS"]),
+        patch("PSRTools.PSRCloudCase.time.sleep", side_effect=wait_for_completion),
+        patch("PSRTools.DatabricksTable.DatabricksTableWriter") as writer,
+        ThreadPoolExecutor(max_workers=1) as executor,
+    ):
+        client = cloud_client.return_value
+        client.run_case.return_value = 456
+        client.get_status.side_effect = [
+            ("ExecutionStatus.RUNNING", "Running"),
+            ("ExecutionStatus.SUCCESS", "Done"),
+        ]
+        job = executor.submit(main.run_folder, str(tmp_path), run_io=False)
+        try:
+            assert polling.wait(timeout=10)
+            assert not job.done()
+            writer.assert_not_called()
+            assert ",456,gerter;gerhid," in commands_file.read_text(encoding="utf-8")
+        finally:
+            finish.set()
+        job.result(timeout=10)
+
+    client.run_case.assert_called_once()
+    assert client.get_status.call_args_list == [call(456), call(456, quiet=True)]
+    client.download_results.assert_not_called()
+    writer.return_value.write.assert_called_once_with([
+        (456, "gerter", study_path),
+        (456, "gerhid", study_path),
+    ])
+
+
 def test_tbl_without_valid_id_raises(tmp_path):
     study_path = str(tmp_path / "2029")
     (tmp_path / "psrcloud_commands.csv").write_text(
