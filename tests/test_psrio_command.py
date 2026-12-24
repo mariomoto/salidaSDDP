@@ -163,7 +163,7 @@ class TestBusDemandScaling:
                 pd.MultiIndex.from_tuples(
                     [(2026, 1, 1)], names=["year", "month", "scenario"]
                 ),
-                [0.002],
+                [2],
             ),
             (
                 "tarimn",
@@ -177,7 +177,7 @@ class TestBusDemandScaling:
                 pd.MultiIndex.from_tuples(
                     [(2026, 1, 1)], names=["year", "month", "scenario"]
                 ),
-                [0.002],
+                [2],
             ),
             (
                 "dmcmgb",

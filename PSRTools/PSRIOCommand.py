@@ -142,7 +142,7 @@ class PSRIOCommand:
 
         self.factor = DICT_PSRFILE_PSRIOOBJECT[self.file].factor
         if self.file in {"tarimn", "dmcmgb"} and not has_hour:
-            self.factor = 1000
+            self.factor = 1
         df_p_agents /= self.factor
 
         return df_p_agents
