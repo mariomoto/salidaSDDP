@@ -171,7 +171,8 @@ def run_batch(output_folder: str, include_subfolders: bool) -> None:
         if errors:
             raise ValueError("\n".join(errors))
     else:
-        run_folder(folders[0].path)
+        # Yearly cloning is only available when running the folders listed in folders.csv.
+        run_folder(folders[0].path, n_years=1)
 
 
 def main() -> int:

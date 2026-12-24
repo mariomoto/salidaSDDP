@@ -48,7 +48,7 @@ def test_main_runs_selected_jobs_with_one_log(tmp_path, include_subfolders):
     expected_calls = [
         call(str(children[0]), run_cloud=True, run_io=False, n_years=3),
         call(str(children[1]), run_cloud=False, run_io=True, n_years=7),
-    ] if include_subfolders else [call(str(tmp_path))]
+    ] if include_subfolders else [call(str(tmp_path), n_years=1)]
     run_folder.assert_has_calls(expected_calls, any_order=True)
     if include_subfolders:
         assert (children[0] / "psrcloud_commands.csv").read_bytes() == (tmp_path / "psrcloud_commands.csv").read_bytes()
@@ -59,6 +59,20 @@ def test_main_runs_selected_jobs_with_one_log(tmp_path, include_subfolders):
         assert not any(folder.exists() for folder in children)
     start_log.assert_called_once_with(str(tmp_path))
     set_setting.assert_called_once_with("PASSKEY", "test-key")
+
+
+def test_single_folder_mode_disables_cloning(tmp_path):
+    with (
+        patch("main.choose_directory_with_history", return_value=(str(tmp_path), False)),
+        patch("main.convert_to_short_path", side_effect=lambda path: path),
+        patch("main.start_log_file"),
+        patch("main.open", mock_open(read_data="test-key"), create=True),
+        patch("main.psr.factory.set_setting"),
+        patch("main.run_folder") as run_folder,
+    ):
+        assert main.main() == 0
+
+    run_folder.assert_called_once_with(str(tmp_path), n_years=1)
 
 
 def test_main_cancellation_does_not_start_a_run():
