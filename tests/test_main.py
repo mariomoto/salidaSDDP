@@ -246,3 +246,66 @@ def test_cloud_only_batch_does_not_initialize_factory():
     open_file.assert_not_called()
     set_setting.assert_not_called()
     run_folder.assert_called_once_with(r"C:\jobs\cloud", run_cloud=True, run_io=False, n_years=7)
+
+
+def test_tbl_only_cloud_commands_write_to_databricks_without_cloud_client(tmp_path):
+    study_path = str(tmp_path / "missing" / "2029")
+    (tmp_path / "psrcloud_commands.csv").write_text(
+        "command,version,price,memory,processes,pathname,parent_id,id,output_files,extensions\n"
+        f"Tbl,18.0.11,TRUE,,,{study_path},,123,demxba;cmgbus,\n"
+        f"Tbl,18.0.11,TRUE,,,{study_path},,123,demxba,\n"
+        f"NDownload,18.0.11,TRUE,,,{study_path},,999,gerter,\n",
+        encoding="utf-8",
+    )
+    with (
+        patch("main.convert_to_short_path", side_effect=lambda path: path),
+        patch("main.psr.cloud.Client") as cloud_client,
+        patch("PSRTools.DatabricksTable.DatabricksTableWriter") as writer,
+    ):
+        main.run_folder(str(tmp_path), run_cloud=True, run_io=False)
+
+    cloud_client.assert_not_called()
+    writer.return_value.write.assert_called_once_with([
+        (123, "demxba", study_path),
+        (123, "cmgbus", study_path),
+    ])
+
+
+def test_run_and_tbl_combination_runs_first_then_exports_new_case_id(tmp_path):
+    study_path = str(tmp_path / "2029")
+    (tmp_path / "psrcloud_commands.csv").write_text(
+        "command,version,price,memory,processes,pathname,parent_id,id,output_files,extensions\n"
+        f"Run;Download;Tbl,18.0.11,TRUE,,,{study_path},,,demxba,\n",
+        encoding="utf-8",
+    )
+
+    def fake_run_then_download(client, cmd):
+        cmd.id = 456
+
+    with (
+        patch("main.convert_to_short_path", side_effect=lambda path: path),
+        patch("main.psr.cloud.Client") as cloud_client,
+        patch("main.run_then_download", side_effect=fake_run_then_download) as run_dl,
+        patch("PSRTools.DatabricksTable.DatabricksTableWriter") as writer,
+    ):
+        main.run_folder(str(tmp_path), run_cloud=True, run_io=False)
+
+    cloud_client.assert_called_once_with()
+    run_dl.assert_called_once()
+    writer.return_value.write.assert_called_once_with([
+        (456, "demxba", study_path),
+    ])
+
+
+def test_tbl_without_valid_id_raises(tmp_path):
+    study_path = str(tmp_path / "2029")
+    (tmp_path / "psrcloud_commands.csv").write_text(
+        "command,version,price,memory,processes,pathname,parent_id,id,output_files,extensions\n"
+        f"Tbl,18.0.11,TRUE,,,{study_path},,,demxba,\n",
+        encoding="utf-8",
+    )
+    with (
+        patch("main.convert_to_short_path", side_effect=lambda path: path),
+        pytest.raises(ValueError, match="positive integer id"),
+    ):
+        main.run_folder(str(tmp_path), run_cloud=True, run_io=False)

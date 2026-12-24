@@ -88,14 +88,19 @@ def _stage_dataframe(frame: pd.DataFrame, path: str) -> dict[str, str]:
 
 def stage_case(client, factory, request: dict) -> dict:
     case_id = request["case_id"]
-    name = request["file"]
+    files = request.get("files") or ([request["file"]] if "file" in request else [])
+    table_name = request.get("table") or (files[0] if len(files) == 1 else "")
     stage_dir = request["stage_dir"]
     if not isinstance(case_id, int) or isinstance(case_id, bool) or case_id < 1:
         raise ValueError("PSR Cloud case_id must be a positive integer.")
-    if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_]+", name):
-        raise ValueError(f"Invalid source filename for tbl output: {name!r}")
+    if not isinstance(files, list) or not files or any(
+        not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_]+", name) for name in files
+    ):
+        raise ValueError(f"Invalid source filenames for tbl output: {files!r}")
+    if not isinstance(table_name, str) or not re.fullmatch(r"[A-Za-z0-9_]+", table_name):
+        raise ValueError(f"Invalid target table name for tbl output: {table_name!r}")
 
-    expected = [f"{name}.hdr", f"{name}.bin"]
+    expected = [f"{name}.{ext}" for name in files for ext in ("hdr", "bin")]
     requested = {filename.casefold() for filename in expected}
     available = {}
     for item in client.list_download_files(case_id):
@@ -103,7 +108,7 @@ def stage_case(client, factory, request: dict) -> dict:
         key = filename.casefold()
         if key in requested:
             if key in available and available[key] != filename:
-                raise ValueError(f"PSR Cloud case {case_id} has ambiguous filename variants for {name}.")
+                raise ValueError(f"PSR Cloud case {case_id} has ambiguous filename variants for {filename}.")
             available[key] = filename
     missing = [filename for filename in expected if filename.casefold() not in available]
     if missing:
@@ -117,31 +122,54 @@ def stage_case(client, factory, request: dict) -> dict:
         for filename in remote_files:
             if not os.path.isfile(os.path.join(download_dir, filename)):
                 raise FileNotFoundError(f"PSR Cloud did not download {filename!r} for case {case_id}.")
-        header_path = os.path.join(download_dir, remote_files[0])
-        with open(header_path, "rb") as header_file:
-            header = header_file.read()
-        source = factory.load_dataframe(header_path)
-        frame = source.to_pandas()
-        try:
-            units = source.get("Units")
-        except factory.api.FactoryException as exc:
-            print(f"Units unavailable for case {case_id}, {name}: {exc}")
-            units = ""
-        if not isinstance(units, str):
-            print(f"Units unavailable for case {case_id}, {name}.")
-            units = ""
+        frames: list[pd.DataFrame] = []
+        headers: dict[str, str] = {}
+        units_by_file: dict[str, str] = {}
+        raw_single_header: bytes | None = None
+        for name in files:
+            header_name = available[f"{name}.hdr".casefold()]
+            header_path = os.path.join(download_dir, header_name)
+            with open(header_path, "rb") as header_file:
+                header_bytes = header_file.read()
+            if len(files) == 1:
+                raw_single_header = header_bytes
+            headers[name] = base64.b64encode(header_bytes).decode("ascii")
+            source = factory.load_dataframe(header_path)
+            frames.append(source.to_pandas())
+            try:
+                units = source.get("Units")
+            except factory.api.FactoryException as exc:
+                print(f"Units unavailable for case {case_id}, {name}: {exc}")
+                units = ""
+            if not isinstance(units, str):
+                print(f"Units unavailable for case {case_id}, {name}.")
+                units = ""
+            units_by_file[name] = units.strip()
+
+        frame = frames[0] if len(frames) == 1 else pd.concat(frames, axis=1)
+        unique_units = {u for u in units_by_file.values() if u}
+        if len(files) == 1:
+            combined_header = raw_single_header or b""
+            combined_units = units_by_file[files[0]]
+        else:
+            combined_header = json.dumps(headers, ensure_ascii=False).encode("utf-8")
+            combined_units = (
+                next(iter(unique_units))
+                if len(unique_units) == 1
+                else json.dumps(units_by_file, ensure_ascii=False)
+            )
 
         os.makedirs(stage_dir, exist_ok=False)
         types = _stage_dataframe(frame, os.path.join(stage_dir, "data.parquet"))
         metadata = {
-            "header": base64.b64encode(header).decode("ascii"),
-            "units": units.strip(),
+            "header": base64.b64encode(combined_header).decode("ascii"),
+            "units": combined_units,
             "index_names": json.dumps(list(frame.index.names), ensure_ascii=False),
             "agent_names": json.dumps(list(frame.columns), ensure_ascii=False),
         }
         with open(os.path.join(stage_dir, "metadata.json"), "w", encoding="utf-8") as file:
             json.dump(metadata, file, ensure_ascii=False)
-        return {"case_id": case_id, "file": name, "rows": len(frame), "types": types}
+        return {"case_id": case_id, "table": table_name, "files": files, "rows": len(frame), "types": types}
 
 
 def run_notebook(dbutils) -> None:

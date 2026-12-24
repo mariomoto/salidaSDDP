@@ -153,8 +153,8 @@ def make_writer():
     return writer
 
 
-def staging_result(case_id=123, file="cmgbus"):
-    return {"case_id": case_id, "file": file, "rows": 2, "types": {"dim__year": "BIGINT"}}
+def staging_result(case_id=123, table="cmgbus"):
+    return {"case_id": case_id, "table": table, "rows": 2, "types": {"dim__year": "BIGINT"}}
 
 
 def test_write_replaces_only_the_case_from_databricks_staging_and_cleans_up():
@@ -182,7 +182,7 @@ def test_write_replaces_only_the_case_from_databricks_staging_and_cleans_up():
 
     insert, values = next(item for item in statements if item[0].startswith("INSERT"))
     assert "BY NAME REPLACE WHERE __sddp_study_key = :study_key" in insert
-    assert "`catalog`.`schema`.`sddp_cmgbus`" in insert
+    assert "`catalog`.`schema`.`cmgbus`" in insert
     assert values["study_key"] == "psrcloud:123"
     assert values["study_path"] == r"C:\study\2029"
     assert values["case_id"] == "123"
@@ -354,7 +354,7 @@ def test_batches_use_one_temporary_notebook_and_never_upload_data_files():
     writer = make_writer()
     requests = [(123, "cmgbus", r"C:\study\2029"), (124, "cmgbus", r"C:\study\2030")]
     writer._run_worker = MagicMock(side_effect=lambda notebook, stages: [
-        staging_result(stage["case_id"], stage["file"]) for stage in stages
+        staging_result(stage["case_id"], stage["table"]) for stage in stages
     ])
     writer._write_staged = MagicMock()
     with patch("PSRTools.DatabricksTable._MAX_PARAMETERS_BYTES", 200):
@@ -428,3 +428,29 @@ def test_concurrent_folder_writes_serialize_table_changes():
         one.result()
         two.result()
     assert second_entered.is_set()
+
+
+def test_merges_multiple_files_targeting_same_report_table(tmp_path):
+    writer = make_writer()
+    requests = [
+        (123, "gerbat", r"C:\study\2029"),
+        (123, "gerhid", r"C:\study\2029"),
+        (123, "gerter", r"C:\study\2029"),
+        (123, "gergnd", r"C:\study\2029"),
+    ]
+    captured_stages = []
+
+    def fake_worker(notebook, stages):
+        captured_stages.extend(stages)
+        return [staging_result(stage["case_id"], stage["table"]) for stage in stages]
+
+    writer._run_worker = MagicMock(side_effect=fake_worker)
+    writer._write_staged = MagicMock()
+    writer.write(requests)
+
+    assert len(captured_stages) == 1
+    assert captured_stages[0]["case_id"] == 123
+    assert captured_stages[0]["table"] == "EnergyOutputs"
+    assert captured_stages[0]["files"] == ["gerbat", "gerhid", "gerter", "gergnd"]
+    writer._write_staged.assert_called_once()
+    assert writer._write_staged.call_args.args[0] == (123, "EnergyOutputs", r"C:\study\2029")

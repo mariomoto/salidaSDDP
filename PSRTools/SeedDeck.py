@@ -4,8 +4,8 @@ psrcloud_commands.csv: every clone is uploaded from the seed folder with only
 ANO INICIAL changed in sddp.dat. Clone folders receive just their sddp.dat
 (after all uploads) and the downloaded results.
 
-psrio_commands.csv: local-output rows are copied once per clone year; the clone
-folders and their result files must already exist. Cloud tbl rows are not cloned.
+psrio_commands.csv: rows are copied once per clone year; the clone
+folders and their result files must already exist.
 """
 import os
 import re
@@ -14,7 +14,7 @@ from contextlib import contextmanager
 from typing import Iterator, List
 
 from utils import DEFAULT_N_YEARS, my_print, convert_to_short_path
-from PSRTools.Parameters import parse_formats, parse_table_case_id
+from PSRTools.Parameters import parse_cloud_commands
 from PSRTools.PSRCloudCase import (
     COMMANDS_FILE_LOCK,
     COMMANDS_FILENAME,
@@ -27,7 +27,6 @@ from PSRTools.PSRCloudCase import (
 
 CLONE_COUNT = DEFAULT_N_YEARS - 1
 SDDP_DAT = "sddp.dat"
-EXPANDABLE_COMMANDS = ("Run", "RunDownload")
 INITIAL_YEAR = re.compile(rb"^(ANO INICIAL[ \t]+)(\d+)", re.MULTILINE)
 PSRIO_COMMANDS_FILENAME = "psrio_commands.csv"
 PSRIO_PATH_COLUMN = 1
@@ -140,7 +139,7 @@ def clone_years(seed_year: int, clone_count: int = CLONE_COUNT) -> range:
 
 
 def expand_single_case(output_folder: str, clone_count: int = CLONE_COUNT) -> SeedDeck | None:
-    """Append clone_count yearly clone rows when the command file has exactly one Run/RunDownload row."""
+    """Append clone_count yearly clone rows when the command file has exactly one Run row."""
     if clone_count < 1:
         return None
     commands_file = os.path.join(output_folder, COMMANDS_FILENAME)
@@ -151,7 +150,7 @@ def expand_single_case(output_folder: str, clone_count: int = CLONE_COUNT) -> Se
         if len(rows) != 1:
             return None
         fields = rows[0].rstrip("\r").split(",")
-        if len(fields) <= ID_COLUMN or fields[0].strip() not in EXPANDABLE_COMMANDS:
+        if len(fields) <= ID_COLUMN or "Run" not in parse_cloud_commands(fields[0]):
             return None
         seed_path = fields[PATH_COLUMN].strip().rstrip("\\/")
         seed_year, seed_data = read_seed(seed_path)
@@ -194,27 +193,6 @@ def expand_psrio_rows(output_folder: str, clone_count: int = CLONE_COUNT) -> boo
         rows = [line.rstrip("\r").split(",") for line in lines[1:end]]
         if not rows or any(len(fields) <= PSRIO_FILE_COLUMN for fields in rows):
             return False
-        header = [field.strip().lower() for field in lines[0].rstrip("\r").split(",")]
-        if header.count("case_id") > 1:
-            raise ValueError("psrio_commands.csv has more than one case_id column.")
-        case_id_column = header.index("case_id") if "case_id" in header else None
-        clone_rows = []
-        for fields in rows:
-            clone_fields = list(fields)
-            if "tbl" in parse_formats(fields[0]):
-                case_text = fields[case_id_column] if case_id_column is not None and case_id_column < len(fields) else ""
-                parse_table_case_id(case_text)
-                local_command = ";".join(
-                    token for token in fields[0].split(";") if token.strip().lower() != "tbl"
-                )
-                if not parse_formats(local_command):
-                    continue
-                clone_fields[0] = local_command
-                if case_id_column is not None and case_id_column < len(clone_fields):
-                    clone_fields[case_id_column] = ""
-            clone_rows.append(clone_fields)
-        if not clone_rows:
-            return False
         paths = {os.path.normcase(fields[PSRIO_PATH_COLUMN].strip().rstrip("\\/")) for fields in rows}
         if len(paths) != 1:
             return False
@@ -229,7 +207,7 @@ def expand_psrio_rows(output_folder: str, clone_count: int = CLONE_COUNT) -> boo
                 continue
             missing = [
                 f"{name}.{ext}"
-                for fields in clone_rows
+                for fields in rows
                 for name in requested_files(fields)
                 for ext in ("hdr", "bin")
                 if not os.path.isfile(os.path.join(clone_path, f"{name}.{ext}"))
@@ -245,7 +223,7 @@ def expand_psrio_rows(output_folder: str, clone_count: int = CLONE_COUNT) -> boo
             lines.append("")
         clone_lines = []
         for clone_path in clone_paths.values():
-            for fields in clone_rows:
+            for fields in rows:
                 clone_fields = list(fields)
                 clone_fields[PSRIO_PATH_COLUMN] = clone_path
                 clone_lines.append(",".join(clone_fields) + eol)

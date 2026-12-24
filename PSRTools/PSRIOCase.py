@@ -5,15 +5,14 @@ from typing import List
 import inspect
 import pandas as pd
 import os
-import re
 import psr.factory
 from PSRTools.FactoryLock import PSR_FACTORY_LOCK
 from PSRTools.Parameters import DICT_PSRFILE_PSRIOOBJECT
 from PSRTools.Parameters import LIST_PSRIOOBJECT
-from PSRTools.Parameters import PSRIO_COMMANDS, parse_formats, parse_table_case_id
+from PSRTools.Parameters import PSRIO_COMMANDS, parse_formats
 from PSRTools.PSRIOCommand import PSRIOCommand
 from PSRTools.Readme import Report, write_readme
-from PSRTools.SeedDeck import CLONE_COUNT, SDDP_DAT, get_initial_year, requested_files
+from PSRTools.SeedDeck import CLONE_COUNT, SDDP_DAT, get_initial_year
 from utils import my_print, convert_to_short_path, read_command_file
 
 
@@ -98,8 +97,6 @@ class PSRIOCase:
 
         for string in psrio_commands_strings:
             command, levels, spawn, file, agents = string.split(",")
-            if "tbl" in parse_formats(command):
-                raise ValueError("tbl commands must be processed from psrio_commands.csv with a case_id.")
             if parse_formats(command):
                 if spawn.strip():
                     spawn_list = [spw.strip() for spw in spawn.strip().split(";")]
@@ -202,7 +199,6 @@ class PSRIOCase:
 
             formats = dict.fromkeys(
                 fmt for psrio_command in psrio_command_list for fmt in psrio_command.formats
-                if fmt != "tbl"
             )
             combined: dict[tuple[int, ...], pd.DataFrame] = {}
             for fmt in formats:
@@ -271,12 +267,8 @@ class PSRIOCasesList:
         self.studies: dict[str, psr.factory.Study | psr.factory.api.FactoryException] = {}
         psrio_commands: defaultdict[str, list[str]] = defaultdict(list)
         original_paths: dict[str, str] = {}
-        table_requests: dict[tuple[int, str], tuple[int, str, str]] = {}
         with read_command_file(os.path.join(output_path, "psrio_commands.csv")) as f:
-            header = [item.strip().lower() for item in next(f).strip().split(",")]
-            if header.count("case_id") > 1:
-                raise ValueError("psrio_commands.csv has more than one case_id column.")
-            case_id_column = header.index("case_id") if "case_id" in header else None
+            _ = next(f)
             while line := f.readline().strip():
                 line = [item.strip() for item in line.split(",")]
                 command, psr_study_path, levels, spawn, file, agents, *_ = line
@@ -285,22 +277,6 @@ class PSRIOCasesList:
                         f"pathname must be an absolute path, got: {psr_study_path!r}"
                     )
                 original_path = psr_study_path
-                formats = parse_formats(command)
-                if "tbl" in formats:
-                    case_text = line[case_id_column] if case_id_column is not None and case_id_column < len(line) else ""
-                    case_id = parse_table_case_id(case_text)
-                    for name in requested_files(line):
-                        if not re.fullmatch(r"[A-Za-z0-9_]+", name):
-                            raise ValueError(f"Invalid source filename for tbl output: {name!r}")
-                        key = (case_id, name.casefold())
-                        previous = table_requests.get(key)
-                        if previous and os.path.normcase(os.path.normpath(previous[2])) != os.path.normcase(os.path.normpath(original_path)):
-                            raise ValueError(f"PSR Cloud case {case_id}, file {name} has conflicting study paths.")
-                        table_requests.setdefault(key, (case_id, name, original_path))
-                    local_formats = [fmt for fmt in formats if fmt != "tbl"]
-                    if not local_formats:
-                        continue
-                    command = ";".join(local_formats)
                 psr_study_path = convert_to_short_path(psr_study_path)
                 psrio_commands_strings = ",".join(
                     [command, levels, spawn, file, agents]
@@ -308,7 +284,6 @@ class PSRIOCasesList:
                 psrio_commands[psr_study_path].append(psrio_commands_strings)
                 original_paths[psr_study_path] = original_path
 
-        self.table_requests = list(table_requests.values())
         self.psrio_cases_list: List[PSRIOCase] = []
         for psr_study_path, psrio_commands_strings in psrio_commands.items():
             original_path = original_paths[psr_study_path]
@@ -389,9 +364,6 @@ class PSRIOCasesList:
     def run_psrio_commands(self):
         year_frames: dict[str, list[pd.DataFrame]] = {}
         reports: dict[str, Report] = {}
-        if self.table_requests:
-            from PSRTools.DatabricksTable import DatabricksTableWriter
-            DatabricksTableWriter().write(self.table_requests)
         for case in self.psrio_cases_list:
             for base_filename, commands in case.psrio_commands.items():
                 formats = {fmt for command in commands for fmt in command.formats}

@@ -1,37 +1,22 @@
 # Databricks table output
 
-`tbl` reads the requested HDR/BIN pair from a PSR Cloud case on Databricks
-compute and writes its full contents to a wide Delta table. The HDR/BIN files
-are downloaded temporarily on Databricks, never to the PC by `tbl`. It reads
-all agents and original index dimensions without applying the `agents` filter,
-`levels` aggregation, unit scaling, or hourly conversion. It preserves the
-original header and the values exposed by PSR Factory; it is not a byte-for-byte
-archive of the original BIN file.
+`Tbl` reads the requested HDR/BIN pairs from a PSR Cloud case on Databricks
+compute and writes their full contents to wide Delta tables. The HDR/BIN files
+are downloaded temporarily on Databricks, never to the PC by `Tbl`. It reads
+all agents and original index dimensions without filtering, aggregation, unit
+scaling, or hourly conversion. It preserves the original header and the values
+exposed by PSR Factory; it is not a byte-for-byte archive of the original BIN
+file.
 
-Add a `case_id` column to `psrio_commands.csv`; every `tbl` row requires a
-positive PSR Cloud case ID. Spawned files are read from that same case.
-A `tbl`-only row can name an SDDP output not listed in the CSV/Parquet
-mappings. Source filenames must contain only ASCII letters, digits, or
-underscores. For example:
-
-```csv
-command,psr_study_path,levels,spawn,file,agents,case_id
-tbl,C:\models\case\2029,Y,,cmgbus,Selected Agent,123456
-csv;tbl,C:\models\case\2029,X,,gerter,,123456
-```
-
-In the first row, `Y` and `Selected Agent` do not affect the table. In the
-second row, CSV keeps its normal local processing while `tbl` remains
-unfiltered and uses the specified Cloud case. The pathname is retained as a
-label for the table; a `tbl`-only row does not require that study or its
-results locally and does not create local study metadata. The desktop currently
-still reads `C:\PSR\passkey.txt` for every IO run, including `tbl`-only runs.
-
-`tbl`-only rows are not expanded into yearly clones. For mixed rows, only the
-CSV/Parquet portions are expanded, without copying the case ID. Add separate
-`tbl` rows with the correct case IDs for other years. Existing enabled Cloud
-`Download`/`RunDownload` commands are independent of `tbl` and still download
-their results to the PC; leave those disabled if that is not desired.
+Use `Tbl` in the `command` column of `psrcloud_commands.csv`. The three
+accepted cloud actions are `Run`, `Download`, and `Tbl`, which can be combined
+with semicolons (for example `Run;Tbl`, `Run;Download`, or `Run;Download;Tbl`).
+`psrio_commands.csv` only accepts `csv` and `parquet` and ignores `tbl`.
+Source filenames in `output_files` must contain only ASCII letters, digits, or
+underscores. A `Tbl`-only row requires a positive PSR Cloud `id` in
+`psrcloud_commands.csv` and does not require a local PSR Cloud client or local
+study files. When combined with `Run`, `Tbl` exports the newly created case ID
+after `Run` finishes.
 
 ## Setup
 
@@ -88,7 +73,7 @@ pre-release. Serverless jobs, storage and SQL warehouse use can incur charges.
 
 ## Tables and reruns
 
-The source `cmgbus` becomes `cat05_gplanificacion.mac.sddp_cmgbus`. Tables
+The source `cmgbus` becomes `cat05_gplanificacion.mac.cmgbus`. Tables
 are created directly in the schema; folders are available only inside the
 volume. Existing tables without the salidaSDDP ownership property are never
 modified. Each successful write atomically replaces only the rows for the

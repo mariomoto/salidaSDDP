@@ -12,6 +12,8 @@ from PSRTools.Parameters import (
     ALLOWED_EXTENSIONS,
     ALLOWED_MEMORY_PER_PROCESS_RATIOS,
     ALLOWED_NUMBER_OF_PROCESSES,
+    PSRCLOUD_COMMANDS_REQUIRING_CLIENT,
+    parse_cloud_commands,
 )
 
 COMMANDS_FILENAME = "psrcloud_commands.csv"
@@ -86,6 +88,7 @@ class PSRCloudCommand:
         line_number: int | None = None,
     ):
         self.command = command
+        self.commands = parse_cloud_commands(command)
         path = Path(original_path)
         folders = path.parts[1:] if path.anchor else path.parts
         self.casename = "_".join(folders[-3:])
@@ -147,7 +150,9 @@ class PSRCloudCommandsList(List[PSRCloudCommand]):
                         f"pathname must be an absolute path, got: {psr_study_path!r}"
                     )
                 original_path = psr_study_path
-                psr_study_path = convert_to_short_path(psr_study_path)
+                parsed_commands = parse_cloud_commands(command)
+                if any(cmd in PSRCLOUD_COMMANDS_REQUIRING_CLIENT for cmd in parsed_commands):
+                    psr_study_path = convert_to_short_path(psr_study_path)
                 self.append(
                     PSRCloudCommand(
                         command,

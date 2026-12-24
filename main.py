@@ -1,4 +1,5 @@
 import os
+import re
 import logging
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -8,7 +9,7 @@ import psr.cloud
 import psr.factory
 import sys
 from PSRTools.BatchPrep import prepare_batch_folders
-from PSRTools.Parameters import PSRCLOUD_COMMANDS_REQUIRING_CLIENT
+from PSRTools.Parameters import PSRCLOUD_COMMANDS_REQUIRING_CLIENT, parse_cloud_commands
 from PSRTools.SeedDeck import expand_psrio_rows, expand_single_case
 from utils import (
     DEFAULT_N_YEARS,
@@ -51,6 +52,36 @@ def run_then_download(client: psr.cloud.Client, psrcloud_command: sc.PSRCloudCom
     download(client, psrcloud_command)
 
 
+def collect_table_requests(
+    psrcloud_commands_list: list[sc.PSRCloudCommand],
+) -> list[tuple[int, str, str]]:
+    table_requests: dict[tuple[int, str], tuple[int, str, str]] = {}
+    for cmd in psrcloud_commands_list:
+        commands = getattr(cmd, "commands", None)
+        if commands is None:
+            commands = parse_cloud_commands(cmd.command)
+        if "Tbl" not in commands:
+            continue
+        case_id = getattr(cmd, "id", 0)
+        if not isinstance(case_id, int) or isinstance(case_id, bool) or case_id < 1:
+            if "Run" in commands:
+                my_print(f"{cmd.casename}: Tbl skipped because Run did not produce a case id.")
+                continue
+            raise ValueError("Every Tbl row requires a positive integer id in psrcloud_commands.csv.")
+        files = [f.strip() for f in (cmd.output_files or "").split(";") if f.strip()]
+        if not files:
+            raise ValueError(f"Tbl row for case {case_id} requires at least one entry in output_files.")
+        for name in files:
+            if not re.fullmatch(r"[A-Za-z0-9_]+", name):
+                raise ValueError(f"Invalid source filename for Tbl output: {name!r}")
+            key = (case_id, name.casefold())
+            previous = table_requests.get(key)
+            if previous and os.path.normcase(os.path.normpath(previous[2])) != os.path.normcase(os.path.normpath(cmd.original_path)):
+                raise ValueError(f"PSR Cloud case {case_id}, file {name} has conflicting study paths.")
+            table_requests.setdefault(key, (case_id, name, cmd.original_path))
+    return list(table_requests.values())
+
+
 def run_folder(
     output_folder: str, run_cloud: bool = True, run_io: bool = True, n_years: int = DEFAULT_N_YEARS,
 ) -> None:
@@ -61,52 +92,51 @@ def run_folder(
     psrcloud_commands_list = sc.PSRCloudCommandsList(output_folder) if run_cloud else []
     if seed_deck is not None:
         seed_deck.attach(psrcloud_commands_list)
+
+    def _cmd_actions(cmd: sc.PSRCloudCommand) -> list[str]:
+        actions = getattr(cmd, "commands", None)
+        return parse_cloud_commands(cmd.command) if actions is None else actions
+
     client = (
         psr.cloud.Client()
         if any(
-            cmd.command in PSRCLOUD_COMMANDS_REQUIRING_CLIENT
+            action in PSRCLOUD_COMMANDS_REQUIRING_CLIENT
             for cmd in psrcloud_commands_list
+            for action in _cmd_actions(cmd)
         )
         else None
     )
     threads = []
     for psrcloud_command in psrcloud_commands_list:
-        match psrcloud_command.command:
-            case "Run":
-                thread = threading.Thread(
-                    target=run,
-                    args=(
-                        client,
-                        psrcloud_command,
-                    ),
-                )
-                thread.start()
-                threads.append(thread)
-            case "RunDownload":
-                thread = threading.Thread(
-                    target=run_then_download,
-                    args=(
-                        client,
-                        psrcloud_command,
-                    ),
-                )
-                thread.start()
-                threads.append(thread)
-            case "Download":
-                thread = threading.Thread(
-                    target=download,
-                    args=(
-                        client,
-                        psrcloud_command,
-                    ),
-                )
-                thread.start()
-                threads.append(thread)
+        actions = _cmd_actions(psrcloud_command)
+        has_run = "Run" in actions
+        has_download = "Download" in actions
+        if has_run and has_download:
+            target = run_then_download
+        elif has_run:
+            target = run
+        elif has_download:
+            target = download
+        else:
+            continue
+        thread = threading.Thread(
+            target=target,
+            args=(
+                client,
+                psrcloud_command,
+            ),
+        )
+        thread.start()
+        threads.append(thread)
 
     for thread in threads:
         thread.join()
     if seed_deck is not None:
         seed_deck.finalize()
+    table_requests = collect_table_requests(psrcloud_commands_list)
+    if table_requests:
+        from PSRTools.DatabricksTable import DatabricksTableWriter
+        DatabricksTableWriter().write(table_requests)
     if not run_io:
         return
     expand_psrio_rows(output_folder, clone_count)

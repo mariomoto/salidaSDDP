@@ -42,7 +42,9 @@ LIST_PSRIOOBJECT = [
     "ThermalPlant",
 ]
 
-PSRIO_COMMANDS = ["parquet", "csv", "tbl"]
+PSRIO_COMMANDS = ["parquet", "csv"]
+
+PSRCLOUD_COMMANDS = ["Run", "Download", "Tbl"]
 
 HOUR_BLOCKS = {
     "M": set(range(0, 8)),
@@ -64,16 +66,16 @@ def parse_formats(command: str) -> list[str]:
     ))
 
 
-def parse_table_case_id(value: str) -> int:
-    value = value.strip()
-    if not value.isascii() or not value.isdigit() or int(value) < 1:
-        raise ValueError("Every tbl row requires a positive integer case_id in psrio_commands.csv.")
-    return int(value)
+def parse_cloud_commands(command: str) -> list[str]:
+    """Valid, de-duplicated PSR Cloud actions from a ';'-separated command (e.g. 'Run;Download;Tbl')."""
+    return list(dict.fromkeys(
+        cmd for cmd in (c.strip() for c in command.split(";")) if cmd in PSRCLOUD_COMMANDS
+    ))
 
 
 ALLOWED_EXTENSIONS = {"dat", "hdr", "bin"}
 
-PSRCLOUD_COMMANDS_REQUIRING_CLIENT = {"Run", "RunDownload", "Download"}
+PSRCLOUD_COMMANDS_REQUIRING_CLIENT = {"Run", "Download"}
 
 ALLOWED_MEMORY_PER_PROCESS_RATIOS = {"2", "4", "8"}
 ALLOWED_NUMBER_OF_PROCESSES = {"64", "128", "192", "256"}

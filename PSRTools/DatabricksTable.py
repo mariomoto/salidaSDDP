@@ -10,7 +10,14 @@ import time
 import uuid
 from pathlib import Path
 
+from PSRTools.Parameters import DICT_PSRFILE_PSRIOOBJECT
 from utils import my_print
+
+
+def target_table_name(file: str) -> str:
+    """Return the Databricks table name for a source file, matching CSV/Parquet report grouping."""
+    info = DICT_PSRFILE_PSRIOOBJECT.get(file.lower())
+    return info.object_filename if info is not None else file.lower()
 
 
 _METADATA_COLUMNS = {
@@ -206,9 +213,12 @@ class DatabricksTableWriter:
     def _write_staged(self, request: tuple[int, str, str], stage: dict, result: dict) -> None:
         from databricks.sdk.errors.base import DatabricksError
 
-        case_id, file, study_path = request
-        if not isinstance(result, dict) or result.get("case_id") != case_id or result.get("file") != file:
-            raise ValueError("Databricks staging returned a result for the wrong case or file.")
+        case_id, table_name, study_path = request
+        result_table = result.get("table") if isinstance(result, dict) else None
+        if not isinstance(result, dict) or result.get("case_id") != case_id or (
+            result_table != table_name and result.get("file") != table_name
+        ):
+            raise ValueError("Databricks staging returned a result for the wrong case or table.")
         rows = result.get("rows")
         data_types = result.get("types")
         if not isinstance(rows, int) or isinstance(rows, bool) or rows < 1 or not isinstance(data_types, dict) or not data_types:
@@ -221,7 +231,7 @@ class DatabricksTableWriter:
             for name, kind in data_types.items()
         ) or len({name.casefold() for name in data_types}) != len(data_types):
             raise ValueError("Databricks staging returned invalid column names or types.")
-        table = ".".join(_identifier(value) for value in (self.catalog, self.schema, f"sddp_{file.lower()}"))
+        table = ".".join(_identifier(value) for value in (self.catalog, self.schema, table_name))
         stage_dir = stage["stage_dir"]
         values = {
             "study_key": f"psrcloud:{case_id}",
@@ -246,7 +256,7 @@ class DatabricksTableWriter:
                 {"stage": values["stage"]},
             )
             if staged_rows != [[str(rows)]]:
-                raise ValueError(f"Staged row count does not match the source for case {case_id}, file {file}.")
+                raise ValueError(f"Staged row count does not match the source for case {case_id}, table {table_name}.")
             self._prepare_table(table, data_types)
             self._execute(
                 f"INSERT INTO {table} BY NAME REPLACE WHERE __sddp_study_key = :study_key "
@@ -274,11 +284,20 @@ class DatabricksTableWriter:
 
         if not requests:
             return
-        for case_id, file, _ in requests:
+        grouped: dict[tuple[int, str], tuple[str, list[str]]] = {}
+        for case_id, file, study_path in requests:
             if not isinstance(case_id, int) or isinstance(case_id, bool) or case_id < 1:
                 raise ValueError("PSR Cloud case_id must be a positive integer.")
             if not re.fullmatch(r"[A-Za-z0-9_]+", file):
                 raise ValueError(f"Invalid source filename for tbl output: {file!r}")
+            table_name = target_table_name(file)
+            key = (case_id, table_name)
+            if key not in grouped:
+                grouped[key] = (study_path, [file])
+            else:
+                _, files = grouped[key]
+                if file.casefold() not in {f.casefold() for f in files}:
+                    files.append(file)
         try:
             user = self.client.current_user.me().user_name
             if not user or "/" in user or "\\" in user:
@@ -297,11 +316,12 @@ class DatabricksTableWriter:
         self._job_uncertain = False
         try:
             batch: list[tuple[tuple[int, str, str], dict]] = []
-            for request in requests:
-                case_id, file, _ = request
+            for (case_id, table_name), (study_path, files) in grouped.items():
+                request = (case_id, table_name, study_path)
                 stage = {
                     "case_id": case_id,
-                    "file": file,
+                    "table": table_name,
+                    "files": files,
                     "stage_dir": f"/Volumes/{self.catalog}/{self.schema}/{self.volume}/salidasddp-staging/{uuid.uuid4().hex}",
                 }
                 candidate = [item[1] for item in batch] + [stage]
