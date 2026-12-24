@@ -107,10 +107,34 @@ def run_folder(
         else None
     )
     threads = []
+    cloud_errors: list[str] = []
+    errors_lock = threading.Lock()
+
+    def guarded(target, command: sc.PSRCloudCommand) -> None:
+        try:
+            target(client, command)
+        except Exception as e:
+            message = f"{command.casename}({command.id}): {type(e).__name__}: {e}"
+            my_print(f"Cloud command failed: {message}")
+            with errors_lock:
+                cloud_errors.append(message)
+
+    seen_downloads: set[tuple] = set()
     for psrcloud_command in psrcloud_commands_list:
         actions = _cmd_actions(psrcloud_command)
         has_run = "Run" in actions
         has_download = "Download" in actions
+        if has_download and not has_run:
+            key = (
+                psrcloud_command.id,
+                os.path.normcase(os.path.normpath(psrcloud_command.original_path)),
+                frozenset(f.strip().lower() for f in psrcloud_command.output_files.split(";") if f.strip()),
+                frozenset(e.strip().lower() for e in psrcloud_command.extensions.split(";") if e.strip()),
+            )
+            if key in seen_downloads:
+                my_print(f"{psrcloud_command.casename}({psrcloud_command.id}): duplicate download row skipped.")
+                has_download = False
+            seen_downloads.add(key)
         if has_run and has_download:
             target = run_then_download
         elif has_run:
@@ -119,13 +143,7 @@ def run_folder(
             target = download
         else:
             continue
-        thread = threading.Thread(
-            target=target,
-            args=(
-                client,
-                psrcloud_command,
-            ),
-        )
+        thread = threading.Thread(target=guarded, args=(target, psrcloud_command))
         thread.start()
         threads.append(thread)
 
@@ -133,6 +151,8 @@ def run_folder(
         thread.join()
     if seed_deck is not None:
         seed_deck.finalize()
+    if cloud_errors:
+        raise OSError("PSR Cloud commands failed:\n" + "\n".join(cloud_errors))
     table_requests = collect_table_requests(psrcloud_commands_list)
     if table_requests:
         from PSRTools.DatabricksTable import DatabricksTableWriter

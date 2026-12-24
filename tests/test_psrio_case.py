@@ -340,7 +340,7 @@ def test_folder_that_fails_to_load_without_seed_aborts(tmp_path):
 @pytest.mark.parametrize("clone_count,error", [
     (7, None),
     (6, r"no seed folder for years 2030-2035 loads"),
-    (0, r"n_years is 1"),
+    (0, r"must contain the SDDP deck"),
 ])
 def test_seed_study_lookback_follows_clone_count(tmp_path, clone_count, error):
     if error is None:

@@ -60,6 +60,42 @@ def test_download_proceeds_when_remote_listing_fails():
     client.download_results.assert_called_once()
 
 
+def test_downloads_to_same_folder_never_overlap(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    active, overlaps = [], []
+    guard = threading.Lock()
+
+    def slow_download(*args):
+        with guard:
+            active.append(1)
+            if len(active) > 1:
+                overlaps.append(1)
+        time.sleep(0.2)
+        with guard:
+            active.pop()
+
+    client = MagicMock()
+    client.list_download_files.return_value = [{"name": "cmgbus.hdr"}]
+    client.download_results.side_effect = slow_download
+    folder = str(tmp_path / "BLOCK")
+    cases = []
+    for _ in range(2):
+        case = make_case(client)
+        case.psrcloud_command.pathname = folder
+        cases.append(case)
+
+    with (
+        patch("PSRTools.PSRCloudCase.my_print"),
+        ThreadPoolExecutor(max_workers=2) as pool,
+    ):
+        for future in [pool.submit(case.download_files) for case in cases]:
+            future.result(timeout=10)
+
+    assert not overlaps
+    assert client.download_results.call_count == 2
+
+
 def test_download_reports_unfinished_case():
     client = MagicMock()
 

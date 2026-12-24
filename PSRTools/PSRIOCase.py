@@ -332,6 +332,11 @@ class PSRIOCasesList:
         """For a clone folder without a full deck: the nearest earlier-year sibling study that loads, and the clone's ANO INICIAL."""
         folder = original_path.rstrip("\\/")
         abort = f"PSRIOCasesList: cannot load '{original_path}' ({error_msg})"
+        if not self.clone_count:
+            raise ValueError(
+                f"{abort}. The folder must contain the SDDP deck (sddp.dat); borrowing an "
+                "earlier-year study is only available with 'Run folders listed in folders.csv'."
+            )
         if not folder[-4:].isdigit():
             raise ValueError(f"{abort}; pathname does not end in a 4-digit year to find its seed folder.")
         try:
@@ -351,8 +356,6 @@ class PSRIOCasesList:
                 continue
             my_print(f"PSRIOCasesList: '{original_path}' uses the study in '{seed_path}', InitialYear {initial_year}.")
             return study, initial_year
-        if not self.clone_count:
-            raise ValueError(f"{abort}; n_years is 1, so no earlier-year seed folder is searched.")
         raise ValueError(
             f"{abort}; no seed folder for years {initial_year - self.clone_count}-{initial_year - 1} loads"
             + (f" (tried {', '.join(tried)})." if tried else " (none exist).")

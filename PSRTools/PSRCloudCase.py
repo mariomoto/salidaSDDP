@@ -24,6 +24,16 @@ COMMANDS_FILE_LOCK = threading.Lock()
 # psr.cloud serializes submissions with a machine-wide file lock that gives up
 # after 300 s; queueing here without a timeout keeps our own decks from hitting it.
 SUBMISSION_LOCK = threading.Lock()
+# psr.cloud decompresses into fixed temporary names, so two downloads into the
+# same folder collide; downloads are serialized per destination folder.
+_DOWNLOAD_LOCKS: dict[str, threading.Lock] = {}
+_DOWNLOAD_LOCKS_GUARD = threading.Lock()
+
+
+def _download_lock(folder: str) -> threading.Lock:
+    key = os.path.normcase(os.path.normpath(folder))
+    with _DOWNLOAD_LOCKS_GUARD:
+        return _DOWNLOAD_LOCKS.setdefault(key, threading.Lock())
 
 
 def read_commands_text(commands_file: str) -> tuple[str, str]:
@@ -234,12 +244,14 @@ class PSRCloudCase:
                         my_print(f"Extensión no válida: {ext!r}")
                 if not self.has_remote_results(output_files):
                     return
-                self.client.download_results(
-                    self.psrcloud_command.id,
-                    self.psrcloud_command.pathname,
-                    output_files,
-                    extensions,
-                )
+                folder = self.psrcloud_command.pathname
+                with _download_lock(folder):
+                    self.client.download_results(
+                        self.psrcloud_command.id,
+                        folder,
+                        output_files,
+                        extensions,
+                    )
             else:
                 my_print(
                     f"{self.psrcloud_command.casename}({self.psrcloud_command.id}): download skipped, status: {status_msg}"

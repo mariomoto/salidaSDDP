@@ -178,8 +178,11 @@ def test_parallel_folders_wait_for_their_own_cloud_commands_before_io():
     folders = [r"C:\jobs\first", r"C:\jobs\second"]
     commands = {
         folder: [
-            SimpleNamespace(command="Download", started=Event(), release=Event())
-            for _ in range(2)
+            SimpleNamespace(
+                command="Download", started=Event(), release=Event(), id=i + 1,
+                original_path=folder, output_files="cmgbus", extensions="", casename=folder,
+            )
+            for i in range(2)
         ]
         for folder in folders
     }
@@ -360,6 +363,41 @@ def test_run_tbl_waits_for_cloud_completion_before_exporting(tmp_path):
         (456, "gerter", study_path),
         (456, "gerhid", study_path),
     ])
+
+
+def test_duplicate_download_rows_run_once(tmp_path):
+    row = f"nRun;Download,18.0.12,TRUE,,,{tmp_path / 'BLOCK'},,233257,gerter;cmgbus,\n"
+    (tmp_path / "psrcloud_commands.csv").write_text(
+        "command,version,price,memory,processes,pathname,parent_id,id,output_files,extensions\n"
+        + row + row.replace("gerter;cmgbus", "cmgbus;gerter"),
+        encoding="utf-8",
+    )
+    with (
+        patch("main.convert_to_short_path", side_effect=lambda path: path),
+        patch("PSRTools.PSRCloudCase.convert_to_short_path", side_effect=lambda path: path),
+        patch("main.psr.cloud.Client"),
+        patch("main.download") as download,
+    ):
+        main.run_folder(str(tmp_path), run_io=False)
+    download.assert_called_once()
+
+
+def test_cloud_thread_failure_is_reported_and_stops_before_io(tmp_path):
+    (tmp_path / "psrcloud_commands.csv").write_text(
+        "command,version,price,memory,processes,pathname,parent_id,id,output_files,extensions\n"
+        f"Download,18.0.12,TRUE,,,{tmp_path / 'BLOCK'},,233257,gerter,\n",
+        encoding="utf-8",
+    )
+    with (
+        patch("main.convert_to_short_path", side_effect=lambda path: path),
+        patch("PSRTools.PSRCloudCase.convert_to_short_path", side_effect=lambda path: path),
+        patch("main.psr.cloud.Client"),
+        patch("main.download", side_effect=OSError("file in use")),
+        patch("main.sio.PSRIOCasesList") as io_cases,
+        pytest.raises(OSError, match=r"233257\): OSError: file in use"),
+    ):
+        main.run_folder(str(tmp_path))
+    io_cases.assert_not_called()
 
 
 def test_tbl_without_valid_id_raises(tmp_path):
